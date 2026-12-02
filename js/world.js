@@ -652,7 +652,7 @@ export function buildWorld(scene) {
 
   // ---------- ground, beach, water ----------
   const sandTex = TX.sandTexture(); sandTex.repeat.set(LAND / 4, LAND / 4);
-  const sand = new THREE.Mesh(new THREE.PlaneGeometry(LAND * 2, LAND * 2), new THREE.MeshStandardMaterial({ map: sandTex, roughness: 1 }));
+  const sand = new THREE.Mesh(new THREE.PlaneGeometry(LAND * 2, LAND * 2, 48, 48), new THREE.MeshStandardMaterial({ map: sandTex, roughness: 1 }));
   sand.rotation.x = -Math.PI / 2; sand.position.y = -0.01; sand.receiveShadow = true; scene.add(sand);
   const slope = new MB(), sc = col(0xcbb88d);
   const L2 = LAND, L3 = LAND + 14, yb = -1.2;
@@ -661,8 +661,9 @@ export function buildWorld(scene) {
   slope.quad([L2, 0, L2], [L2, 0, -L2], [L3, yb, -L3], [L3, yb, L3], [0, 1, 0], [0, 0, 1, 0, 1, 1, 0, 1], sc);
   slope.quad([-L2, 0, -L2], [-L2, 0, L2], [-L3, yb, L3], [-L3, yb, -L3], [0, 1, 0], [0, 0, 1, 0, 1, 1, 0, 1], sc);
   scene.add(slope.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), false, true));
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.MeshStandardMaterial({ color: 0x1f5f86, roughness: 0.12, metalness: 0.35 }));
-  water.rotation.x = -Math.PI / 2; water.position.y = -0.5; scene.add(water);
+  // many small triangles: one giant quad loses depth precision near the camera and shows through the roads
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000, 120, 120), new THREE.MeshStandardMaterial({ color: 0x1f5f86, roughness: 0.12, metalness: 0.35 }));
+  water.rotation.x = -Math.PI / 2; water.position.y = -0.8; scene.add(water);
   const W = LAND + 1;
   addCollider(-W - 5, -W - 5, W + 5, -W, 100); addCollider(-W - 5, W, W + 5, W + 5, 100);
   addCollider(-W - 5, -W, -W, W, 100); addCollider(W, -W, W + 5, W, 100);
@@ -719,7 +720,7 @@ export function buildWorld(scene) {
     const lamps = instanced(lampG, lampMat, ck.lamps, setL);
     const heads = instanced(headG, lampHeadMat, ck.lamps, setL, false);
     const pools = instanced(poolG, poolMat, ck.lamps, (l) => { p.set(l.x + Math.sin(l.ry) * 1.9, 0.24, l.z + Math.cos(l.ry) * 1.9); m4.compose(p, new THREE.Quaternion(), one); }, false);
-    if (pools) pools.renderOrder = 2;
+    if (pools) { pools.renderOrder = 2; ck.pools = pools; }
     const trees = instanced(treeG, treeMat, ck.trees, (t, k, im) => {
       e.set(0, rng() * 6, 0); q.setFromEuler(e); p.set(t.x, 0.2, t.z); m4.compose(p, q, new THREE.Vector3(t.s, t.s * (0.9 + rng() * 0.3), t.s));
       tc.setHSL(0.22 + rng() * 0.08, 0.5, 0.75 + rng() * 0.35); im.setColorAt(k, tc);
@@ -743,6 +744,7 @@ export function updateWorld(cam, far) {
     const d = Math.hypot(ck.cx - cam.x, ck.cz - cam.z);
     ck.group.visible = d - r < far;
     ck.detail.visible = d - r < Math.min(far, 330);
+    if (ck.pools) ck.pools.visible = G.night > 0.05; // light pools only matter at night
   }
 }
 
