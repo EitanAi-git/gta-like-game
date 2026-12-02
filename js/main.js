@@ -146,8 +146,10 @@ function startGame() {
 }
 $('btnPlay').onclick = startGame;
 $('btnNew').onclick = () => { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } location.reload(); };
+let resumedAt = 0;
 function setPaused(p) {
   if (!G.started) return;
+  if (!p) resumedAt = performance.now();
   G.paused = p;
   pause.classList.toggle('hidden', !p);
   if (p) { releaseLock(); writeSave(); } else { requestLock(); }
@@ -234,7 +236,8 @@ function frame() {
   }
   if (keyPressed('KeyM') && (G.mapOpen || (!G.uiOpen && !G.paused))) toggleMap(!G.mapOpen);
   if (G.mapOpen && keyPressed('Escape')) toggleMap(false);
-  if (!G.paused && keyPressed('KeyP')) setPaused(true);
+  // ignore the pause button for a moment after resuming (a double-tap on RESUME must not pause again)
+  if (!G.paused && keyPressed('KeyP') && performance.now() - resumedAt > 800) setPaused(true);
   if (G.uiOpen && !G.mapOpen && keyPressed('Escape')) G.hud.closeMenu();
   if (keyPressed('KeyC') && !G.uiOpen && !G.paused && !player.dead) G.careers.carMenu();
   if (G.paused || G.hud.menuBuild) { updateTouch(); renderer.render(scene, camera); endFrame(); return; }
