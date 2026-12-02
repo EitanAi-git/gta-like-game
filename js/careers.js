@@ -39,6 +39,9 @@ export class Careers {
     G.career.onDuty = false;
     this.civLook = saved.civLook || null;
     this.owned = saved.ownedCars || [];
+    // the car you start with is yours too
+    if (!this.owned.some((c) => c.id === 'starter')) this.owned.unshift({ type: 'muscle', color: 0x1f6fd1, id: 'starter' });
+    this.callT = 0;
     this.props = saved.props || ['The Den'];
     this.calloutT = 40; this.lastHour = Math.floor(G.tod);
     const poi = G.world.poi;
@@ -52,6 +55,8 @@ export class Careers {
     for (const p of poi.burgers) place(p, 0xffa040, 'F', 'Food', () => this.foodMenu());
     place(poi.dealer.pos, 0x7fd3ff, 'D', 'Car dealer', () => this.dealerMenu());
     for (const pr of poi.properties) place(pr.pos, 0x7dff8a, 'H', pr.name, () => this.propertyMenu(pr));
+    const sh = poi.safehouse;
+    this.spawnOwned(this.owned[0], { x: sh.x - 6, z: sh.z + 6, h: Math.PI / 2 });
     // showroom cars
     const show = ['super', 'sports', 'muscle', 'pickup'];
     poi.dealer.show.forEach((s, k) => { const v = new Vehicle(show[k], s.x, s.z, s.h, CAR_COLORS[k]); v.locked = true; v.parked = true; v.mission = true; G.vehicles.push(v); });
@@ -193,12 +198,38 @@ export class Careers {
   spawnOwned(entry, spot) {
     for (const v of G.vehicles) if (v.ownedId === entry.id && !v.removed && v.driver !== 'player') v.remove();
     G.vehicles = G.vehicles.filter((v) => !v.removed);
-    for (const v of G.vehicles) if (!v.owned && Math.hypot(v.pos.x - spot.x, v.pos.z - spot.z) < 5) { v.remove(); }
+    for (const v of G.vehicles) if (!v.owned && v.driver !== 'player' && Math.hypot(v.pos.x - spot.x, v.pos.z - spot.z) < 5) { v.remove(); }
     G.vehicles = G.vehicles.filter((v) => !v.removed);
     const v = new Vehicle(entry.type, spot.x, spot.z, spot.h, entry.color);
     v.owned = true; v.ownedId = entry.id; v.parked = true;
     G.vehicles.push(v);
     return v;
+  }
+
+  // Phone menu (C): have one of your cars delivered to the nearest road.
+  carMenu() {
+    this.menu('YOUR CARS', '#7fd3ff', () => {
+      const P = G.player, items = [];
+      const wait = Math.ceil(this.callT - G.time);
+      for (const c of this.owned) {
+        const inst = G.vehicles.find((v) => v.ownedId === c.id && !v.removed);
+        const driving = inst && P.vehicle === inst;
+        const where = !inst ? 'In storage' : inst.dead ? 'Wrecked' : `${Math.round(inst.pos.distanceTo(P.worldPos()))} m away`;
+        items.push({ label: TYPES[c.type].name.toUpperCase(), desc: driving ? "You're driving it" : where + (wait > 0 ? ` · next delivery in ${wait}s` : ''),
+          button: 'DELIVER', disabled: driving || wait > 0 || G.wanted.stars >= 3, action: () => this.summon(c) });
+      }
+      return { subtitle: G.wanted.stars >= 3 ? 'Too hot right now: lose some heat first' : 'Delivered to the nearest road', items };
+    });
+  }
+  summon(c) {
+    const P = G.player, pp = P.worldPos();
+    let s = randomLaneSpot(pp.x, pp.z, 8, 35, 80) || randomLaneSpot(pp.x, pp.z, 8, 70, 80);
+    if (!s) s = { x: pp.x + 4, z: pp.z, h: P.h };
+    this.spawnOwned(c, s);
+    this.callT = G.time + 20;
+    G.hud.closeMenu();
+    G.hud.notify(`Your ${TYPES[c.type].name} has been delivered nearby`, '#7fd3ff');
+    G.audio && G.audio.horn(new THREE.Vector3(s.x, 0, s.z), 0.6);
   }
 
   // ---------- per-frame ----------

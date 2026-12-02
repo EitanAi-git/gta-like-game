@@ -48,7 +48,7 @@ Then open <http://localhost:8000>. three.js is bundled in `lib/`, so the game wo
   - your gang has your back on its turf, and the rival gang shoots on sight
   - gang jobs: turf wars, product runs and protection money
   - rank up from Recruit to Boss
-- **Car dealership**: Premium Motors has a showroom with 8 models, from a $9k hatchback to a $220k supercar. Owned cars show on the map and can be fetched from any home garage.
+- **Car dealership**: Premium Motors has a showroom with 8 models, from a $9k hatchback to a $220k supercar. Owned cars, including the car you start with, show on the map. Press **C** to have one delivered to the nearest road, or fetch it from any home garage.
 
 ### Crime
 - Rob 24/7 Marts and bank vaults, or mug people (aim a gun at them, or pepper-spray them, then press **E**).
@@ -90,6 +90,7 @@ Then open <http://localhost:8000>. three.js is bundled in `lib/`, so the game wo
 | G | Police siren (in a police car) |
 | H | Horn |
 | V | Camera distance |
+| C | Call one of your cars (starter car or bought ones) |
 | M | City map (click to set a waypoint) |
 | Esc / P | Pause |
 

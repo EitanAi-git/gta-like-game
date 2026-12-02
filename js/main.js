@@ -88,8 +88,7 @@ G.missions = new Missions(saved || {});
 G.careers = new Careers(saved || {});
 
 // a ride right outside the safehouse
-const starter = new Vehicle('muscle', poi.safehouse.x - 6, poi.safehouse.z + 6, Math.PI / 2, 0x1f6fd1);
-starter.parked = true; G.vehicles.push(starter);
+// (the starter car is an owned car, spawned by Careers so it can be summoned later)
 // initial traffic & pedestrians
 for (let i = 0; i < 16; i++) { const s = randomLaneSpot(player.pos.x, player.pos.z, 25, 200); if (s && !G.vehicles.some((v) => v.pos.distanceTo(new THREE.Vector3(s.x, 0, s.z)) < 12)) spawnTraffic(s); }
 for (let i = 0; i < 25; i++) {
@@ -226,6 +225,7 @@ function frame() {
   if (G.mapOpen && keyPressed('Escape')) toggleMap(false);
   if (!G.paused && keyPressed('KeyP')) setPaused(true);
   if (G.uiOpen && !G.mapOpen && keyPressed('Escape')) G.hud.closeMenu();
+  if (keyPressed('KeyC') && !G.uiOpen && !G.paused && !player.dead) G.careers.carMenu();
   if (G.paused || G.hud.menuBuild) { renderer.render(scene, camera); endFrame(); return; }
 
   if (player.dead) { dt *= 0.45; deathT -= raw; if (deathT <= 0 && deathKind) respawnAfterDeath(); }
