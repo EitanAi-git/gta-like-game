@@ -1,5 +1,5 @@
 // HUD: money, wanted stars, health/armor, weapon, clock, minimap with GPS, full map, messages and shop.
-import { G } from './state.js';
+import { G, justOpened, markOpened } from './state.js';
 import { renderMapImage, findPath, nearestNode, nodePos } from './world.js';
 import { fmtMoney, fmtTime, clamp } from './util.js';
 import { WEAPONS } from './combat.js';
@@ -45,6 +45,7 @@ export class HUD {
     });
     const up = (e) => {
       if (!ptrs.has(e.pointerId)) return;
+      if (justOpened()) { ptrs.delete(e.pointerId); return; }
       const single = ptrs.size === 1; ptrs.delete(e.pointerId);
       if (single && moved < 10) { // a tap / click
         if (e.button === 2) G.waypoint = null;
@@ -55,11 +56,11 @@ export class HUD {
     bm.addEventListener('pointerup', up); bm.addEventListener('pointercancel', (e) => ptrs.delete(e.pointerId));
     bm.addEventListener('wheel', (e) => { e.preventDefault(); this.setZoom(this.mapView.zoom * (e.deltaY < 0 ? 1.25 : 0.8)); this.drawBigMap(); }, { passive: false });
     bm.addEventListener('contextmenu', (e) => e.preventDefault());
-    $('mapZoomIn').onclick = () => { this.setZoom(this.mapView.zoom * 1.5); this.drawBigMap(); };
-    $('mapZoomOut').onclick = () => { this.setZoom(this.mapView.zoom / 1.5); this.drawBigMap(); };
-    $('mapCenter').onclick = () => { const pp = G.player.worldPos(); this.mapView.cx = pp.x; this.mapView.cz = pp.z; this.clampView(); this.drawBigMap(); };
-    $('mapLegend').onclick = () => { this.mapView.legend = !this.mapView.legend; this.drawBigMap(); };
-    $('shopClose').addEventListener('click', () => this.closeMenu());
+    $('mapZoomIn').onclick = () => { if (justOpened()) return; this.setZoom(this.mapView.zoom * 1.5); this.drawBigMap(); };
+    $('mapZoomOut').onclick = () => { if (justOpened()) return; this.setZoom(this.mapView.zoom / 1.5); this.drawBigMap(); };
+    $('mapCenter').onclick = () => { if (justOpened()) return; const pp = G.player.worldPos(); this.mapView.cx = pp.x; this.mapView.cz = pp.z; this.clampView(); this.drawBigMap(); };
+    $('mapLegend').onclick = () => { if (justOpened()) return; this.mapView.legend = !this.mapView.legend; this.drawBigMap(); };
+    $('shopClose').addEventListener('click', () => { if (!justOpened()) this.closeMenu(); });
   }
   show(v) { this.el.hud.classList.toggle('hidden', !v); }
   objective(t) { this.el.objective.textContent = t || ''; this.el.objective.style.display = t ? 'block' : 'none'; }
@@ -81,6 +82,7 @@ export class HUD {
 
   // Generic shop / interaction menu. build() returns { title, subtitle, color, items:[{label, desc, price, action, disabled, button}] }
   openMenu(build) {
+    if (!this.menuBuild) markOpened();
     this.menuBuild = build;
     G.uiOpen = true; releaseLock();
     this.el.shop.classList.remove('hidden');
@@ -102,6 +104,7 @@ export class HUD {
       row.innerHTML = `<div><b></b><small></small></div><button ${can ? '' : 'disabled'}>${btn}</button>`;
       row.querySelector('b').textContent = it.label; row.querySelector('small').textContent = it.desc || '';
       row.querySelector('button').addEventListener('click', () => {
+        if (justOpened()) return;
         if (!this.menuBuild || it.disabled) return;
         if (price) { if (P.money < price) return; P.addMoney(-price); G.audio && G.audio.cash(); }
         it.action && it.action();

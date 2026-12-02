@@ -128,7 +128,8 @@ html, body { touch-action: none; overscroll-behavior: none; }
 .tbtns .rld { right: 66px; bottom: 150px; width: 50px; height: 50px; font-size: 13px; }
 .tbtns .horn { right: 96px; bottom: 6px; }
 .tbtns .siren { right: 160px; bottom: 0; width: 50px; height: 50px; font-size: 12px; }
-.tbar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+.tbar { position: absolute; top: 8px; left: calc(142px + env(safe-area-inset-left)); display: flex; gap: 6px; }
+.tbar .pauseBtn { margin-right: 10px; }
 .tbar button { position: static !important; width: auto !important; height: 34px !important; border-radius: 6px !important; padding: 0 10px !important; font-size: 15px !important; }
 body .car { display: none; }
 body.in-car .car { display: inline; }

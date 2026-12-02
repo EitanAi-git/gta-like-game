@@ -52,12 +52,14 @@ export function initTouch() {
       e.preventDefault(); e.stopPropagation(); capture(b, e.pointerId); b.classList.add('down');
       if (b.dataset.key) press(b.dataset.key, true);
       if (b.dataset.mouse === 'left') { mouse.left = true; mouse.leftPressed = true; }
+      if (b.dataset.mouse === 'right') mouse.right = true; // hold to aim
       if (b.dataset.toggle === 'aim') { mouse.right = !mouse.right; b.classList.toggle('on', mouse.right); }
     });
     const up = () => {
       b.classList.remove('down');
       if (b.dataset.key) press(b.dataset.key, false);
       if (b.dataset.mouse === 'left') mouse.left = false;
+      if (b.dataset.mouse === 'right') mouse.right = false;
     };
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
   }
@@ -72,5 +74,5 @@ export function updateTouch() {
   document.body.classList.toggle('in-car', !!P.vehicle);
   ui.classList.toggle('hidden', !G.started || G.paused || !!G.uiOpen || P.dead);
   // weapons that can't aim: drop the aim toggle
-  if (P.vehicle && mouse.right) { mouse.right = false; $('btnAim').classList.remove('on'); }
+  if ((P.vehicle || ui.classList.contains('hidden')) && mouse.right) mouse.right = false;
 }
