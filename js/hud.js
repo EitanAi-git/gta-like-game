@@ -237,10 +237,10 @@ export class HUD {
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, 7); ctx.lineTo(-3, 0); ctx.lineTo(-7, -7); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
     // legend
-    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(8, 8, 200, 254);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(8, 8, 200, 322);
     ctx.font = '12px Arial'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     [['#ffd23f', 'M', 'Mission'], ['#ff4040', '$', 'Store robbery'], ['#ff4040', 'B', 'Bank vault'], ['#40ff80', 'G', 'Gun shop'], ['#40ff80', 'T', 'Tools & Sports'], ['#40c0ff', 'S', 'Paint & Spray'],
-      ['#ff5050', '+', 'Hospital'], ['#4f8cff', 'P', 'Police (join)'], ['#3ccf6a', 'X', 'Gang hangout'], ['#7fd3ff', 'D', 'Car dealer'], ['#ff7ac8', 'C', 'Clothes'], ['#ffa040', 'F', 'Food & delivery'], ['#7dff8a', 'H', 'Property / home'], ['#cccccc', 'L', 'Lockup']].forEach(([c2, ic, t], i) => {
+      ['#ff5050', '+', 'Hospital'], ['#4f8cff', 'P', 'Police (join)'], ['#3ccf6a', 'X', 'Gang hangout'], ['#7fd3ff', 'D', 'Car dealer'], ['#ff7ac8', 'C', 'Clothes'], ['#ffa040', 'F', 'Food & delivery'], ['#7dff8a', 'H', 'Property / home'], ['#cccccc', 'L', 'Lockup'], ['#ff4040', 'J', 'Diamond Exchange'], ['#ffd23f', '7', 'Casino'], ['#ff9a2a', 'R', 'Street races'], ['#7dff8a', '$', 'Business']].forEach(([c2, ic, t], i) => {
       const y = 22 + i * 17; ctx.fillStyle = c2; ctx.beginPath(); ctx.arc(22, y, 6, 0, 7); ctx.fill();
       ctx.fillStyle = '#111'; ctx.textAlign = 'center'; ctx.fillText(ic, 22, y + 0.5); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(t, 36, y);
     });

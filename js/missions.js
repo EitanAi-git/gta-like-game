@@ -285,7 +285,7 @@ export class Missions {
   }
   pass(sub = '', mult = 1) {
     const a = this.active;
-    const r = Math.round(a.reward * mult * (a.job && G.careers ? G.careers.mult : 1));
+    const r = Math.round(a.reward * mult * (a.job && !a.noMult && G.careers ? G.careers.mult : 1));
     G.player.addMoney(r);
     G.hud.bigMessage(a.job ? 'JOB COMPLETE' : 'MISSION PASSED', `${fmtMoney(r)}${sub ? ' — ' + sub : ''}`, '#ffd23f', 4);
     G.audio && G.audio.missionPass();

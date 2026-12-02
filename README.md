@@ -73,6 +73,25 @@ Then open <http://localhost:8000>. three.js is bundled in `lib/`, so the game wo
 - Full map (**M**) with clickable waypoints and a legend.
 - Synthesized sound, and saving to `localStorage`.
 
+### Big money (high risk)
+Press **J** (or the PHONE button) to open your phone:
+- **Armored trucks** carry $9k–$16k. Damage one until it stops, beat the guards, then hold **E** at the back doors. Wreck it and the cash burns.
+- **Diamond Exchange heist**: smash 6 display cases for up to $40k. You get 3 stars at once, guards appear, and SWAT arrives halfway through.
+- **Street races** at the Midnight Runners meet: bet $1k / $5k / $25k against 3 AI racers. 1st place pays 3×, 2nd gets your bet back, and the cops may show up.
+- **Export orders**: steal a tracked sports car (2 stars) and ship it at the docks. Pays up to $32k, minus damage.
+- **Hit contracts**: kill a target with 2–4 armed bodyguards, then lose the cops. Pays $10k–$15k.
+- **Lucky 7 Casino**: roulette (2× or 36×) and slots.
+- **Businesses**: a car wash ($40k), warehouse ($90k) or nightclub ($180k) earns money every in-game hour into a safe. Gangs may raid it, and you have 100 seconds to defend it.
+
+### Mobile
+On a phone or tablet, the game shows touch controls automatically:
+- a joystick to walk and drive
+- drag on the right side to look around
+- buttons for fire, aim, jump/brake, car, interact, weapon and reload
+- a top bar with map, phone, call car, camera and pause
+
+Graphics default to Low for speed. Play in landscape.
+
 ## Controls
 
 | Key | Action |
@@ -91,6 +110,7 @@ Then open <http://localhost:8000>. three.js is bundled in `lib/`, so the game wo
 | H | Horn |
 | V | Camera distance |
 | C | Call one of your cars (starter car or bought ones) |
+| J | Phone: contracts, tips and waypoints to heists |
 | M | City map (click to set a waypoint) |
 | Esc / P | Pause |
 
@@ -124,6 +144,8 @@ js/combat.js      weapons, hit detection, explosions
 js/police.js      wanted system, police AI, helicopter
 js/missions.js    story missions, robberies, respray, markers, job runner
 js/careers.js     police / gang / civilian careers, jobs, shops, dealership, houses
+js/hustles.js     armored trucks, jewelry heist, street races, exports, hits, casino, businesses
+js/touch.js       mobile joystick, look pad and buttons
 js/geom.js        merges primitives into single vertex-coloured meshes
 js/hud.js         HUD, minimap, map, shop UI
 js/audio.js       synthesized audio

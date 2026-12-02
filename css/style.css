@@ -100,3 +100,58 @@ select { background: #1b1e24; color: #fff; border: 1px solid #444; padding: 4px;
 #career { font-family: var(--ui); font-weight: 700; font-size: 15px; letter-spacing: 1px; text-shadow: 1px 1px 2px #000; margin-top: 2px; }
 #shopSub { color: #aab; margin: 2px 0 6px; font-size: 15px; }
 #shop .panel { max-height: 90vh; overflow: auto; }
+
+/* ---------- big map buttons ---------- */
+.mapBtns { display: flex; gap: 10px; margin-top: 10px; }
+
+/* ---------- touch controls ---------- */
+html, body { touch-action: none; overscroll-behavior: none; }
+#touchUI { position: fixed; inset: 0; z-index: 12; pointer-events: none; font-family: var(--font); }
+#touchUI button, #stick, #lookPad { pointer-events: auto; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: none; }
+#lookPad { position: absolute; inset: 0; }
+#stick { position: absolute; left: calc(24px + env(safe-area-inset-left)); bottom: 24px; width: 140px; height: 140px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 2px solid rgba(255,255,255,0.25); }
+#knob { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; background: rgba(255,255,255,0.35); border: 2px solid rgba(255,255,255,0.6); }
+#touchUI button { position: absolute; border-radius: 50%; background: rgba(0,0,0,0.45); color: #fff; border: 2px solid rgba(255,255,255,0.4); font-family: var(--font); font-size: 16px; letter-spacing: 1px; width: 58px; height: 58px; padding: 0; }
+#touchUI button.down, #touchUI button.on { background: rgba(255,210,63,0.75); color: #000; }
+.tbtns { position: absolute; right: calc(18px + env(safe-area-inset-right)); bottom: 18px; width: 230px; height: 230px; }
+.tbtns .fire { right: 0; bottom: 0; width: 86px; height: 86px; font-size: 22px; background: rgba(200,40,40,0.55); }
+.tbtns .aim { right: 96px; bottom: 6px; }
+.tbtns .jump { right: 6px; bottom: 96px; }
+.tbtns .enter { right: 76px; bottom: 76px; }
+.tbtns .act { right: 150px; bottom: 60px; font-size: 22px; }
+.tbtns .wpn { right: 160px; bottom: 0; width: 50px; height: 50px; font-size: 13px; }
+.tbtns .rld { right: 66px; bottom: 150px; width: 50px; height: 50px; font-size: 13px; }
+.tbtns .horn { right: 96px; bottom: 6px; }
+.tbtns .siren { right: 160px; bottom: 0; width: 50px; height: 50px; font-size: 12px; }
+.tbar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+.tbar button { position: static !important; width: auto !important; height: 34px !important; border-radius: 6px !important; padding: 0 10px !important; font-size: 15px !important; }
+body .car { display: none; }
+body.in-car .car { display: inline; }
+body.in-car .tbtns .car { display: block; }
+body.in-car .tbtns .foot { display: none; }
+body:not(.in-car) .jump .foot { display: inline; }
+#rotate { display: none; }
+body.touch #hint { display: none; }
+body.touch #minimapWrap { left: calc(10px + env(safe-area-inset-left)); top: 10px; bottom: auto; width: 120px; }
+body.touch #minimap { width: 120px; height: 120px; }
+body.touch #notify { top: 165px; left: 12px; font-size: 14px; }
+body.touch #topRight { top: 8px; right: 14px; }
+body.touch #clock { font-size: 20px; }
+body.touch #weaponBox { font-size: 18px; }
+body.touch #money { font-size: 30px; }
+body.touch #stars { font-size: 24px; }
+body.touch #objective { top: 50px; bottom: auto; font-size: 15px; max-width: 55vw; }
+body.touch #prompt { bottom: auto; top: 92px; font-size: 15px; }
+body.touch #progress { bottom: auto; top: 130px; }
+body.touch #speedo { right: auto; left: 50%; transform: translateX(-50%); bottom: 10px; text-align: center; }
+body.touch #speed { font-size: 40px; }
+body.touch #carName { right: auto; left: 50%; transform: translateX(-50%); bottom: 70px; font-size: 24px; }
+body.touch #timer { top: 150px; font-size: 28px; }
+body.touch #bigTitle { font-size: 54px; }
+body.touch #bigSub { font-size: 16px; }
+body.touch .panel { padding: 16px 18px; }
+@media (orientation: portrait) { body.touch #rotate { display: flex; position: fixed; inset: 0; z-index: 40; background: #07080b; color: #fff; align-items: center; justify-content: center; font-family: var(--font); font-size: 30px; letter-spacing: 2px; text-align: center; padding: 30px; } }
+
+.touchHelp { display: none; }
+body.touch .touchHelp { display: block; }
+body.touch .keysHelp { display: none; }
