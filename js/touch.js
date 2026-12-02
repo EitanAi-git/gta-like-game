@@ -1,7 +1,7 @@
 // Mobile / touch controls: virtual joystick, drag-to-look and on-screen buttons.
 // Everything maps onto the same virtual keys and mouse state the keyboard uses.
 import { G } from './state.js';
-import { setKey, mouse } from './input.js';
+import { setKey, mouse, analog } from './input.js';
 
 export const isTouch = (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && matchMedia('(pointer: coarse)').matches;
 
@@ -24,9 +24,7 @@ export function initTouch() {
     const m = Math.min(1, Math.hypot(dx, dy) / R);
     const a = Math.atan2(dy, dx), kx = Math.cos(a) * m * R, ky = Math.sin(a) * m * R;
     knob.style.transform = `translate(${kx}px, ${ky}px)`;
-    const nx = kx / R, ny = ky / R, t = 0.32;
-    press('KeyW', ny < -t); press('KeyS', ny > t); press('KeyA', nx < -t); press('KeyD', nx > t);
-    press('ShiftLeft', m > 0.92 && !G.player.vehicle);
+    analog.x = kx / R; analog.y = ky / R; analog.active = true;
   };
   stick.addEventListener('pointerdown', (e) => {
     sid = e.pointerId; capture(stick, sid);
@@ -34,7 +32,7 @@ export function initTouch() {
     applyStick(e.clientX - cx, e.clientY - cy); e.preventDefault();
   });
   stick.addEventListener('pointermove', (e) => { if (e.pointerId === sid) applyStick(e.clientX - cx, e.clientY - cy); });
-  const endStick = (e) => { if (e.pointerId !== sid) return; sid = null; knob.style.transform = ''; for (const k of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft']) press(k, false); };
+  const endStick = (e) => { if (e.pointerId !== sid) return; sid = null; knob.style.transform = ''; analog.x = analog.y = 0; analog.active = false; };
   stick.addEventListener('pointerup', endStick); stick.addEventListener('pointercancel', endStick);
 
   // ----- look pad (drag anywhere else to turn the camera) -----

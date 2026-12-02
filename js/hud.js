@@ -23,14 +23,42 @@ export class HUD {
     this.starEls = [];
     for (let i = 0; i < 5; i++) { const s = document.createElement('span'); s.textContent = '★'; this.el.stars.appendChild(s); this.starEls.push(s); }
     const bm = $('bigMapCanvas');
-    bm.addEventListener('mousedown', (e) => {
-      const r = bm.getBoundingClientRect();
-      const x = (e.clientX - r.left) / r.width * this.map.canvas.width, y = (e.clientY - r.top) / r.height * this.map.canvas.height;
-      if (e.button === 2) G.waypoint = null;
-      else G.waypoint = { x: x / this.map.scale - this.map.offset, z: y / this.map.scale - this.map.offset };
-      this.gpsT = 0; this.drawBigMap();
+    this.mapView = { zoom: 1, cx: 0, cz: 0, legend: !G.touch };
+    const ptrs = new Map(); let moved = 0, pinch0 = 0, zoom0 = 1;
+    const toWorld = (clientX, clientY) => {
+      const r = bm.getBoundingClientRect(), V = this.mapView, f = this.mapF();
+      return { x: V.cx + (clientX - r.left - r.width / 2) / f, z: V.cz + (clientY - r.top - r.height / 2) / f };
+    };
+    bm.addEventListener('pointerdown', (e) => {
+      try { bm.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0;
+      if (ptrs.size === 2) { const [p1, p2] = [...ptrs.values()]; pinch0 = Math.hypot(p1.x - p2.x, p1.y - p2.y); zoom0 = this.mapView.zoom; }
+      e.preventDefault();
     });
+    bm.addEventListener('pointermove', (e) => {
+      const p = ptrs.get(e.pointerId); if (!p) return;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (ptrs.size === 2) { const [p1, p2] = [...ptrs.values()]; this.setZoom(zoom0 * Math.hypot(p1.x - p2.x, p1.y - p2.y) / (pinch0 || 1)); }
+      else { const f = this.mapF(); this.mapView.cx -= dx / f; this.mapView.cz -= dy / f; this.clampView(); }
+      this.drawBigMap();
+    });
+    const up = (e) => {
+      if (!ptrs.has(e.pointerId)) return;
+      const single = ptrs.size === 1; ptrs.delete(e.pointerId);
+      if (single && moved < 10) { // a tap / click
+        if (e.button === 2) G.waypoint = null;
+        else { const w = toWorld(e.clientX, e.clientY); G.waypoint = { x: w.x, z: w.z }; }
+        this.gpsT = 0; this.update(0); this.drawBigMap();
+      }
+    };
+    bm.addEventListener('pointerup', up); bm.addEventListener('pointercancel', (e) => ptrs.delete(e.pointerId));
+    bm.addEventListener('wheel', (e) => { e.preventDefault(); this.setZoom(this.mapView.zoom * (e.deltaY < 0 ? 1.25 : 0.8)); this.drawBigMap(); }, { passive: false });
     bm.addEventListener('contextmenu', (e) => e.preventDefault());
+    $('mapZoomIn').onclick = () => { this.setZoom(this.mapView.zoom * 1.5); this.drawBigMap(); };
+    $('mapZoomOut').onclick = () => { this.setZoom(this.mapView.zoom / 1.5); this.drawBigMap(); };
+    $('mapCenter').onclick = () => { const pp = G.player.worldPos(); this.mapView.cx = pp.x; this.mapView.cz = pp.z; this.clampView(); this.drawBigMap(); };
+    $('mapLegend').onclick = () => { this.mapView.legend = !this.mapView.legend; this.drawBigMap(); };
     $('shopClose').addEventListener('click', () => this.closeMenu());
   }
   show(v) { this.el.hud.classList.toggle('hidden', !v); }
@@ -84,7 +112,19 @@ export class HUD {
   }
   openMap(on) {
     this.el.bigMap.classList.toggle('hidden', !on);
-    if (on) this.drawBigMap();
+    if (on) {
+      const pp = G.player.worldPos(), V = this.mapView;
+      V.zoom = G.touch ? 3 : 1.4; V.cx = pp.x; V.cz = pp.z; this.clampView();
+      this.drawBigMap();
+    }
+  }
+  // pixels per world metre on the big map
+  mapF() { const M = this.map; return (this.mapSize || 600) / (M.canvas.width / M.scale) * this.mapView.zoom; }
+  setZoom(z) { this.mapView.zoom = clamp(z, 1, 10); this.clampView(); }
+  clampView() {
+    const V = this.mapView, M = this.map, half = M.canvas.width / M.scale / 2, vis = (this.mapSize || 600) / this.mapF() / 2;
+    const lim = Math.max(0, half - vis);
+    V.cx = clamp(V.cx, -lim, lim); V.cz = clamp(V.cz, -lim, lim);
   }
 
   update(dt) {
@@ -216,33 +256,53 @@ export class HUD {
   }
 
   drawBigMap() {
-    const c = $('bigMapCanvas'), M = this.map;
-    const size = Math.floor(Math.min(innerWidth, innerHeight) * 0.86);
-    c.width = c.height = size; c.style.width = c.style.height = size + 'px';
-    const ctx = c.getContext('2d'), k = size / M.canvas.width;
-    ctx.drawImage(M.canvas, 0, 0, size, size);
-    const tx = (x) => (x + M.offset) * M.scale * k;
+    const c = $('bigMapCanvas'), M = this.map, V = this.mapView;
+    // fit the screen, leaving room for the buttons underneath
+    const size = Math.max(200, Math.floor(Math.min(innerWidth * 0.96, innerHeight - (G.touch ? 70 : 110))));
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    if (this.mapSize !== size || c.width !== Math.round(size * dpr)) { c.width = c.height = Math.round(size * dpr); c.style.width = c.style.height = size + 'px'; }
+    this.mapSize = size; this.clampView();
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#2a5d7c'; ctx.fillRect(0, 0, size, size);
+    const f = this.mapF(), S = M.scale, imgK = f / S;
+    ctx.imageSmoothingEnabled = V.zoom < 4;
+    ctx.drawImage(M.canvas, size / 2 - (V.cx + M.offset) * S * imgK, size / 2 - (V.cz + M.offset) * S * imgK, M.canvas.width * imgK, M.canvas.height * imgK);
+    const tx = (x) => size / 2 + (x - V.cx) * f, tz = (z) => size / 2 + (z - V.cz) * f;
     if (this.route) {
-      ctx.strokeStyle = G.gps ? '#ffd23f' : '#d040ff'; ctx.lineWidth = 3; ctx.beginPath();
-      this.route.forEach((p, i) => (i ? ctx.lineTo(tx(p.x), tx(p.z)) : ctx.moveTo(tx(p.x), tx(p.z)))); ctx.stroke();
+      ctx.strokeStyle = G.gps ? '#ffd23f' : '#d040ff'; ctx.lineWidth = 3 + V.zoom * 0.4; ctx.lineJoin = 'round'; ctx.beginPath();
+      this.route.forEach((p, i) => (i ? ctx.lineTo(tx(p.x), tz(p.z)) : ctx.moveTo(tx(p.x), tz(p.z)))); ctx.stroke();
     }
+    const r = clamp(6 + V.zoom * 1.2, 7, 13);
     for (const b of this.blips()) {
+      const x = tx(b.x), y = tz(b.z);
+      if (x < -20 || y < -20 || x > size + 20 || y > size + 20) continue;
       ctx.fillStyle = b.color;
-      if (b.dot) { ctx.beginPath(); ctx.arc(tx(b.x), tx(b.z), 3, 0, 7); ctx.fill(); continue; }
-      ctx.strokeStyle = '#000'; ctx.beginPath(); ctx.arc(tx(b.x), tx(b.z), 9, 0, 7); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#111'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.icon || '', tx(b.x), tx(b.z) + 0.5);
+      if (b.dot) { ctx.beginPath(); ctx.arc(x, y, 3 + V.zoom * 0.3, 0, 7); ctx.fill(); continue; }
+      ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#111'; ctx.font = `bold ${Math.round(r * 1.2)}px Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.icon || '', x, y + 0.5);
     }
     const P = G.player, pp = P.worldPos();
-    ctx.save(); ctx.translate(tx(pp.x), tx(pp.z)); ctx.rotate(Math.atan2(Math.cos(P.h), Math.sin(P.h)));
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, 7); ctx.lineTo(-3, 0); ctx.lineTo(-7, -7); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.save(); ctx.translate(tx(pp.x), tz(pp.z)); ctx.rotate(Math.atan2(Math.cos(P.h), Math.sin(P.h)));
+    const a = 8 + V.zoom * 0.8;
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a * 1.4, 0); ctx.lineTo(-a, a); ctx.lineTo(-a * 0.4, 0); ctx.lineTo(-a, -a); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
-    // legend
-    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(8, 8, 200, 322);
-    ctx.font = '12px Arial'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    [['#ffd23f', 'M', 'Mission'], ['#ff4040', '$', 'Store robbery'], ['#ff4040', 'B', 'Bank vault'], ['#40ff80', 'G', 'Gun shop'], ['#40ff80', 'T', 'Tools & Sports'], ['#40c0ff', 'S', 'Paint & Spray'],
-      ['#ff5050', '+', 'Hospital'], ['#4f8cff', 'P', 'Police (join)'], ['#3ccf6a', 'X', 'Gang hangout'], ['#7fd3ff', 'D', 'Car dealer'], ['#ff7ac8', 'C', 'Clothes'], ['#ffa040', 'F', 'Food & delivery'], ['#7dff8a', 'H', 'Property / home'], ['#cccccc', 'L', 'Lockup'], ['#ff4040', 'J', 'Diamond Exchange'], ['#ffd23f', '7', 'Casino'], ['#ff9a2a', 'R', 'Street races'], ['#7dff8a', '$', 'Business']].forEach(([c2, ic, t], i) => {
-      const y = 22 + i * 17; ctx.fillStyle = c2; ctx.beginPath(); ctx.arc(22, y, 6, 0, 7); ctx.fill();
-      ctx.fillStyle = '#111'; ctx.textAlign = 'center'; ctx.fillText(ic, 22, y + 0.5); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(t, 36, y);
+    // north marker
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(size - 34, 8, 26, 26); ctx.fillStyle = '#fff'; ctx.font = 'bold 15px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('N', size - 21, 21.5);
+    if (!V.legend) return;
+    const items = [['#ffd23f', 'M', 'Mission'], ['#ff4040', '$', 'Store robbery'], ['#ff4040', 'B', 'Bank vault'], ['#40ff80', 'G', 'Gun shop'], ['#40ff80', 'T', 'Tools & Sports'], ['#40c0ff', 'S', 'Paint & Spray'],
+      ['#ff5050', '+', 'Hospital'], ['#4f8cff', 'P', 'Police (join)'], ['#3ccf6a', 'X', 'Gang hangout'], ['#7fd3ff', 'D', 'Car dealer'], ['#ff7ac8', 'C', 'Clothes'], ['#ffa040', 'F', 'Food & delivery'], ['#7dff8a', 'H', 'Property / home'], ['#cccccc', 'L', 'Lockup'], ['#ff4040', 'J', 'Diamond Exchange'], ['#ffd23f', '7', 'Casino'], ['#ff9a2a', 'R', 'Street races'], ['#7dff8a', '$', 'Business']];
+    // two compact columns that fit the map size
+    const colW = Math.min(size * 0.48, 190), rowH = clamp(Math.floor((size - 24) / Math.ceil(items.length / 2)), 12, 18);
+    ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(6, 6, colW * 2 + 8, rowH * Math.ceil(items.length / 2) + 10);
+    // shrink the font until the longest label fits its column
+    let fs = rowH - 4; ctx.font = `${fs}px Arial`;
+    while (fs > 8 && ctx.measureText('Diamond Exchange').width > colW - rowH - 10) { fs--; ctx.font = `${fs}px Arial`; }
+    items.forEach(([c2, ic, t], i) => {
+      const col = i % 2, row = Math.floor(i / 2), x = 16 + col * colW, y = 13 + row * rowH + rowH / 2 - 2;
+      ctx.fillStyle = c2; ctx.beginPath(); ctx.arc(x, y, rowH / 2 - 2, 0, 7); ctx.fill();
+      ctx.fillStyle = '#111'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ic, x, y + 0.5);
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(t, x + rowH / 2 + 3, y);
     });
   }
 }

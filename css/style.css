@@ -102,7 +102,12 @@ select { background: #1b1e24; color: #fff; border: 1px solid #444; padding: 4px;
 #shop .panel { max-height: 90vh; overflow: auto; }
 
 /* ---------- big map buttons ---------- */
-.mapBtns { display: flex; gap: 10px; margin-top: 10px; }
+#bigMap .mapWrap { display: flex; gap: 10px; align-items: center; }
+#bigMapCanvas { touch-action: none; }
+.mapSide { display: flex; flex-direction: column; gap: 8px; }
+.mapSide .btn { min-width: 74px; padding: 6px 10px; font-size: 20px; }
+.mapSide .btn.big { font-size: 20px; padding: 6px 10px; }
+body.touch #bigMap .hint { display: none; }
 
 /* ---------- touch controls ---------- */
 html, body { touch-action: none; overscroll-behavior: none; }
@@ -155,3 +160,16 @@ body.touch .panel { padding: 16px 18px; }
 .touchHelp { display: none; }
 body.touch .touchHelp { display: block; }
 body.touch .keysHelp { display: none; }
+
+/* in-car touch layout */
+body.in-car .tbtns .gas { right: 0; bottom: 0; width: 86px; height: 86px; font-size: 22px; background: rgba(40,170,70,0.55); }
+body.in-car .tbtns .rev { right: 100px; bottom: 0; }
+body.in-car .tbtns .jump { right: 0; bottom: 100px; font-size: 13px; }
+body.in-car .tbtns .fire { right: 70px; bottom: 160px; width: 50px; height: 50px; font-size: 14px; }
+body.in-car .tbtns .enter { right: 100px; bottom: 80px; }
+body.in-car .tbtns .act { right: 175px; bottom: 150px; }
+body.in-car .tbtns .horn { right: 170px; bottom: 0; width: 50px; height: 50px; font-size: 13px; }
+body.in-car .tbtns .siren { right: 175px; bottom: 75px; width: 50px; height: 50px; font-size: 12px; }
+
+.touchOnly { display: none !important; }
+body.touch .touchOnly { display: flex !important; }

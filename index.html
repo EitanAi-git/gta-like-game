@@ -42,7 +42,9 @@
   <div id="hint">J Phone · C Call car · M Map · Esc Pause</div>
 </div>
 
-<div id="bigMap" class="hidden"><canvas id="bigMapCanvas"></canvas><div class="hint">Click/tap to set a waypoint · Right-click to clear · M to close</div><div class="mapBtns"><button id="mapClear" class="btn">CLEAR WAYPOINT</button><button id="mapClose" class="btn big">CLOSE MAP</button></div></div>
+<div id="bigMap" class="hidden"><div class="mapWrap"><canvas id="bigMapCanvas"></canvas>
+  <div class="mapSide"><button id="mapZoomIn" class="btn">+</button><button id="mapZoomOut" class="btn">−</button><button id="mapCenter" class="btn">ME</button><button id="mapLegend" class="btn">KEY</button><button id="mapClear" class="btn">CLEAR</button><button id="mapClose" class="btn big">CLOSE</button></div></div>
+  <div class="hint">Tap/click: set waypoint · Drag: move · Pinch/wheel/+−: zoom · M: close</div></div>
 
 <div id="touchUI" class="hidden">
   <div id="lookPad"></div>
@@ -53,7 +55,9 @@
   <div class="tbtns">
     <button class="big fire" data-mouse="left">FIRE</button>
     <button id="btnAim" class="aim foot" data-toggle="aim">AIM</button>
-    <button class="jump" data-key="Space"><span class="foot">JUMP</span><span class="car">BRAKE</span></button>
+    <button class="jump" data-key="Space"><span class="foot">JUMP</span><span class="car">H-BRAKE</span></button>
+    <button class="gas car" data-key="KeyW">GAS</button>
+    <button class="rev car" data-key="KeyS">REV</button>
     <button class="enter" data-key="KeyF">CAR</button>
     <button class="act" data-key="KeyE">E</button>
     <button class="wpn foot" data-key="KeyQ">WPN</button>
@@ -89,11 +93,14 @@
         <label>Volume <input class="q-vol" type="range" min="0" max="1" step="0.05"></label>
         <label class="chk"><input class="q-invert" type="checkbox"> Invert mouse Y</label>
         <label class="chk"><input class="q-fps" type="checkbox"> Show FPS</label>
+      <label class="touchOnly">Touch steering <select class="q-steer"><option value="camera">Point where to go</option><option value="classic">Classic (steer + gas)</option></select></label>
+        <label class="touchOnly">Touch steering <select class="q-steer"><option value="camera">Point where to go</option><option value="classic">Classic (steer + gas)</option></select></label>
       </div>
       <div class="controls touchHelp">
         <h3>Touch controls</h3>
         <table>
-          <tr><td>Left stick</td><td>Walk / drive (push fully to sprint)</td></tr>
+          <tr><td>Left stick</td><td>Walk (push fully to sprint). In a car: point where you want to go and the car turns and drives there (Classic mode in settings)</td></tr>
+          <tr><td>GAS / REV</td><td>In a car: accelerate / brake &amp; reverse (steer with the stick)</td></tr>
           <tr><td>Drag right side</td><td>Look around</td></tr>
           <tr><td>FIRE / AIM</td><td>Shoot / aim (aim at people to rob them)</td></tr>
           <tr><td>CAR</td><td>Enter / exit / jack vehicle</td></tr>
@@ -137,6 +144,7 @@
       <label>Volume <input class="q-vol" type="range" min="0" max="1" step="0.05"></label>
       <label class="chk"><input class="q-invert" type="checkbox"> Invert mouse Y</label>
       <label class="chk"><input class="q-fps" type="checkbox"> Show FPS</label>
+      <label class="touchOnly">Touch steering <select class="q-steer"><option value="camera">Point where to go</option><option value="classic">Classic (steer + gas)</option></select></label>
     </div>
   </div>
 </div>

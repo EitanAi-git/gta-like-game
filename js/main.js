@@ -124,6 +124,8 @@ function setupSettings(root) {
   s.oninput = () => { G.settings.sens = +s.value; };
   inv.onchange = () => { G.settings.invertY = inv.checked; };
   vol.oninput = () => { G.settings.volume = +vol.value; G.audio.setVolume(+vol.value); };
+  const st = root.querySelector('.q-steer');
+  if (st) { st.value = G.settings.touchSteer || 'camera'; st.onchange = () => { G.settings.touchSteer = st.value; }; }
   fps.onchange = () => { G.settings.fps = fps.checked; $('fps').style.display = fps.checked ? 'block' : 'none'; };
 }
 setupSettings(menu); setupSettings(pause);
@@ -235,7 +237,7 @@ function frame() {
   if (!G.paused && keyPressed('KeyP')) setPaused(true);
   if (G.uiOpen && !G.mapOpen && keyPressed('Escape')) G.hud.closeMenu();
   if (keyPressed('KeyC') && !G.uiOpen && !G.paused && !player.dead) G.careers.carMenu();
-  if (G.paused || G.hud.menuBuild) { renderer.render(scene, camera); endFrame(); return; }
+  if (G.paused || G.hud.menuBuild) { updateTouch(); renderer.render(scene, camera); endFrame(); return; }
 
   if (player.dead) { dt *= 0.45; deathT -= raw; if (deathT <= 0 && deathKind) respawnAfterDeath(); }
   G.time += dt;
