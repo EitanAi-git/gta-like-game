@@ -12,6 +12,8 @@ import { updatePeds, spawnPed } from './peds.js';
 import { Wanted } from './police.js';
 import { Missions } from './missions.js';
 import { Careers } from './careers.js';
+import { Hustles } from './hustles.js';
+import { initTouch, isTouch, updateTouch } from './touch.js';
 import { updatePickups } from './pickups.js';
 import { HUD } from './hud.js';
 import { GameAudio } from './audio.js';
@@ -25,7 +27,7 @@ function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) ||
 function writeSave() {
   try {
     const P = G.player;
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: Math.floor(P.money), missionIndex: G.missions.index, inv: P.inv, cur: P.cur, tod: G.tod, quality: G.quality, settings: G.settings, look: G.careers.civLook ? null : P.look, ...G.careers.serialize() }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: Math.floor(P.money), missionIndex: G.missions.index, inv: P.inv, cur: P.cur, tod: G.tod, quality: G.quality, settings: G.settings, look: G.careers.civLook ? null : P.look, ...G.careers.serialize(), ...G.hustles.serialize() }));
   } catch (e) { /* storage unavailable */ }
 }
 G.save = writeSave;
@@ -43,7 +45,9 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 900);
 G.renderer = renderer; G.scene = scene; G.camera = camera;
 
+G.touch = isTouch;
 const saved = loadSave();
+if (G.touch && !(saved && saved.quality)) G.quality = 'low';
 if (saved) { if (saved.quality) G.quality = saved.quality; if (saved.settings) Object.assign(G.settings, saved.settings); }
 
 let resScale = 1;
@@ -65,6 +69,7 @@ function applyQuality(q) {
 
 // ---------- build the game ----------
 initInput(canvas);
+initTouch();
 const sky = new Sky(scene, renderer); G.sky = sky;
 buildWorld(scene);
 G.particles = new Particles(scene);
@@ -86,6 +91,7 @@ G.audio = new GameAudio();
 G.audio.setVolume(G.settings.volume);
 G.missions = new Missions(saved || {});
 G.careers = new Careers(saved || {});
+G.hustles = new Hustles(saved || {});
 
 // a ride right outside the safehouse
 // (the starter car is an owned car, spawned by Careers so it can be summoned later)
@@ -127,6 +133,7 @@ $('btnNew').style.display = saved ? 'inline-block' : 'none';
 $('missionProgress').textContent = saved ? `Missions completed: ${Math.min(saved.missionIndex || 0, G.missions.missionCount)} / ${G.missions.missionCount} · ${fmtMoney(saved.money || 0)}` : '';
 function startGame() {
   G.audio.init();
+  if (G.touch) { try { const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not allowed */ } }
   menu.classList.add('hidden');
   G.hud.show(true);
   G.started = true; G.paused = false;
@@ -147,6 +154,8 @@ G.onUnlock = () => { if (!G.mapOpen) setPaused(true); };
 $('btnResume').onclick = () => setPaused(false);
 $('btnSave').onclick = () => { writeSave(); G.hud.notify('Game saved', '#9fd0ff'); $('btnSave').textContent = 'SAVED ✓'; setTimeout(() => ($('btnSave').textContent = 'SAVE GAME'), 1200); };
 $('btnQuit').onclick = () => { writeSave(); location.reload(); };
+document.getElementById('mapClose').onclick = () => toggleMap(false);
+document.getElementById('mapClear').onclick = () => { G.waypoint = null; G.hud.drawBigMap(); };
 function toggleMap(on) {
   G.mapOpen = on; G.paused = on; G.uiOpen = on;
   G.hud.openMap(on);
@@ -240,6 +249,7 @@ function frame() {
   updatePeds(dt);
   G.wanted.update(dt);
   G.careers.update(dt);
+  G.hustles.update(dt);
   G.missions.update(dt);
   updatePickups(dt);
   if (!G.prompt && !player.vehicle && !player.dead) {
@@ -257,6 +267,7 @@ function frame() {
   updateCombat(dt);
   G.audio.update(dt);
   G.hud.update(dt);
+  updateTouch();
   renderer.render(scene, camera);
   endFrame();
   saveT += dt; if (saveT > 20) { saveT = 0; writeSave(); }

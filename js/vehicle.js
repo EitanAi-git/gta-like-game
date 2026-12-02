@@ -14,6 +14,7 @@ export const TYPES = {
   muscle: { name: 'Stallion', len: 4.8, wid: 1.95, hgt: 1.3, style: 'sports', maxSpeed: 58, accel: 19, brake: 29, grip: 8.5, steer: 0.55, mass: 1500, hp: 1000 },
   super: { name: 'Zentra X', len: 4.5, wid: 2.0, hgt: 1.1, style: 'sports', maxSpeed: 80, accel: 27, brake: 38, grip: 12.5, steer: 0.56, mass: 1300, hp: 750 },
   pickup: { name: 'Ranchero', len: 5.2, wid: 2.0, hgt: 1.75, style: 'pickup', maxSpeed: 41, accel: 11, brake: 25, grip: 8.5, steer: 0.52, mass: 1900, hp: 1250 },
+  armored: { name: 'Armored Truck', len: 6.2, wid: 2.4, hgt: 2.7, style: 'van', maxSpeed: 30, accel: 7, brake: 20, grip: 8, steer: 0.45, mass: 6000, hp: 4000, color: 0x4a5a48 },
   van: { name: 'Haul Van', len: 5.3, wid: 2.1, hgt: 2.35, style: 'van', maxSpeed: 33, accel: 9, brake: 22, grip: 8, steer: 0.5, mass: 2200, hp: 1300 },
   taxi: { name: 'City Cab', len: 4.7, wid: 1.9, hgt: 1.45, style: 'sedan', maxSpeed: 43, accel: 13, brake: 28, grip: 9, steer: 0.58, mass: 1400, hp: 1000, color: 0xf2c200, taxi: true },
   police: { name: 'Police Cruiser', len: 4.8, wid: 1.95, hgt: 1.45, style: 'sedan', maxSpeed: 55, accel: 18, brake: 32, grip: 10, steer: 0.58, mass: 1600, hp: 1300, police: true, color: 0xf4f4f4 },
@@ -430,7 +431,7 @@ export function manageTraffic(dt) {
   let count = 0;
   for (const v of G.vehicles) {
     const d = Math.hypot(v.pos.x - P.x, v.pos.z - P.z);
-    if (v.ai instanceof TrafficAI && (v.driver === 'npc' || v.driver === 'cop')) { count++; if (d > 240) v.remove(); }
+    if (v.ai instanceof TrafficAI && (v.driver === 'npc' || v.driver === 'cop')) { count++; if (d > 240 && !(v.armored && !v.armored.done)) v.remove(); }
     else if (v.dead && v.deadT > 20 && d > 60) v.remove();
     else if (!v.driver && !v.parked && !v.mission && !v.owned && d > 260) v.remove();
   }

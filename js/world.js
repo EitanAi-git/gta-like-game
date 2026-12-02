@@ -239,6 +239,10 @@ const SPECIAL_LIST = [
   [12, 18, 'burger'], [18, 12, 'burger'], [7, 3, 'burger'], [24, 19, 'burger'],
   [14, 10, 'clothing'], [18, 17, 'clothing'],
   [17, 16, 'dealer'],
+  [16, 12, 'jewelry'], [16, 16, 'casino'], [6, 21, 'racemeet'],
+  [9, 16, 'business', { name: 'Sunset Car Wash', price: 40000, income: 500 }],
+  [5, 23, 'business', { name: 'Harbor Warehouse', price: 90000, income: 1400 }],
+  [12, 12, 'business', { name: 'Neon Nightclub', price: 180000, income: 2500 }],
   [16, 19, 'spray'], [9, 9, 'spray'], [23, 13, 'spray'],
   [21, 9, 'garage'],
   [4, 6, 'hangout', { gang: 'serpents' }], [23, 24, 'hangout', { gang: 'royals' }],
@@ -262,13 +266,16 @@ const SPEC = {
   garage: { w: 20, d: 18, h: 8, style: 'office', tint: 0xc8c8c8, sign: 'LOCKUP', bg: '#333333', fg: '#ffffff', acc: '#ff9900', bigDoor: true },
   safehouse: { w: 22, d: 16, h: 9, style: 'brick', sign: 'THE DEN', bg: '#2a1a12', fg: '#ffcc33', acc: '#ffcc33' },
   hangout: { w: 20, d: 16, h: 7, style: 'brick' },
+  jewelry: { w: 24, d: 16, h: 10, style: 'modern', tint: 0xf4f0ff, sign: 'DIAMOND EXCHANGE', bg: '#101018', fg: '#bfe8ff', acc: '#7fd3ff', windows: true },
+  casino: { w: 40, d: 26, h: 16, style: 'glass', tint: 0xffe8b0, sign: 'LUCKY 7 CASINO', bg: '#2a0a2a', fg: '#ffd23f', acc: '#ff3fa0' },
+  business: { w: 24, d: 18, h: 9, style: 'teal' },
 };
 
 export function buildWorld(scene) {
   const rng = mulberry32(1337);
   const col = (hex, k = 1) => new THREE.Color(hex).multiplyScalar(k);
   const white = new THREE.Color(1, 1, 1);
-  const poi = { banks: [], stores: [], gunshops: [], hardware: [], burgers: [], clothing: [], sprays: [], police: [], hospitals: [], hangouts: {}, properties: [], parks: [], dealer: null, safehouse: null, garage: null, docks: null };
+  const poi = { banks: [], stores: [], gunshops: [], hardware: [], burgers: [], clothing: [], sprays: [], police: [], hospitals: [], hangouts: {}, properties: [], parks: [], businesses: [], jewelry: null, casino: null, racemeet: null, dealer: null, safehouse: null, garage: null, docks: null };
   const parkingSpots = [];
   const specials = new Map();
   for (const [i, j, type, extra] of SPECIAL_LIST) specials.set(i + ',' + j, { type, ...(extra || {}) });
@@ -571,6 +578,22 @@ export function buildWorld(scene) {
         // showroom lot paving
         ck.sw.top(cx - 22, front, cx + 22, front + 18, 0.215, col(0xd8d8d8), 4);
         poi.dealer = { pos: marker(cx, front + 2), show: [-14, -5, 5, 14].map((dx) => ({ x: cx + dx, z: front + 10, h: Math.PI })), exit: { x: cx, z: br.z1 + ROAD / 2 - LANE, h: -Math.PI / 2 } };
+        break;
+      }
+      case 'jewelry': standard(); poi.jewelry = marker(cx, front + 2); break;
+      case 'casino': standard(); poi.casino = marker(cx, front + 2); break;
+      case 'business': {
+        sb(24, 18, 9, spec.name.includes('Nightclub') ? 'glass' : spec.name.includes('Warehouse') ? 'warehouse' : 'teal', col(0xffffff));
+        door(spec.name.includes('Car Wash') ? 8 : 3, spec.name.includes('Car Wash') ? 4.5 : 3);
+        addSign(spec.name.toUpperCase(), cx, 7.4, front + 0.08, 14, 1.8, '#0b0b12', '#7dff8a', '#7dff8a');
+        poi.businesses.push({ name: spec.name, price: spec.price, income: spec.income, pos: marker(cx + 7, front + 2.5) });
+        break;
+      }
+      case 'racemeet': {
+        ck.sw.top(ix0, iz0, ix1, iz1, 0.215, col(0x55575c), 4);
+        addSign('MIDNIGHT RUNNERS', br.cx, 4, iz1 - 1, 12, 1.8, '#111111', '#ff9a2a', '#ff9a2a');
+        ck.prop.box(br.cx - 6, 0.2, iz1 - 1.2, br.cx - 5.8, 4.8, iz1 - 1, col(0x222222)); ck.prop.box(br.cx + 5.8, 0.2, iz1 - 1.2, br.cx + 6, 4.8, iz1 - 1, col(0x222222));
+        poi.racemeet = { x: br.cx, y: 0.2, z: br.z1 - 2, i: bi, j: bj };
         break;
       }
       case 'hangout': {
