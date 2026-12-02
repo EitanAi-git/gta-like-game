@@ -1,23 +1,35 @@
-// Pedestrians, cops on foot and armed NPCs: walking, fleeing, fighting, ragdolls.
+// Pedestrians, cops, gangs, criminals and other NPCs: walking, hanging out, fleeing,
+// fighting each other or the player, ragdolls, pepper-spray/taser stuns and surrender.
 import * as THREE from 'three';
 import { G } from './state.js';
 import { Character, randomLook } from './character.js';
-import { clamp, rand, randInt, pick, wrapAngle, dampAngle, damp } from './util.js';
-import { blockRect, collideCircle, groundHeight, N, HALF, CELL, lineOfSight } from './world.js';
-import { crime, npcShoot } from './combat.js';
+import { clamp, rand, randInt, pick, dampAngle, damp } from './util.js';
+import { blockRect, collideCircle, groundHeight, N, HALF, CELL, lineOfSight, GANGS, gangAtBlock, blockIndex } from './world.js';
+import { crime, npcShoot, npcShootPed } from './combat.js';
 import { spawnPickup } from './pickups.js';
 
 const LOOK = {
-  cop: { shirt: 0x2b4c8c, pants: 0x1a2238, cap: 0x1a2238 },
-  swat: { shirt: 0x1f2226, pants: 0x1a1c20, cap: 0x0e0f11 },
-  guard: { shirt: 0x3d3f44, pants: 0x202226 },
-  gang: { shirt: 0x6a1b9a, pants: 0x161616 },
+  cop: { shirt: 0x2b4c8c, pants: 0x1a2238, cap: 0x1a2238, shoes: 0x111111 },
+  swat: { shirt: 0x1f2226, pants: 0x1a1c20, cap: 0x0e0f11, vest: 0x2a2d30, shoes: 0x111111, sleeve: true },
+  guard: { shirt: 0x3d3f44, pants: 0x202226, shoes: 0x111111 },
   target: { shirt: 0xf2f2f2, pants: 0x7a0f0f, hair: 0x111111 },
+  crim: { shirt: 0x3a3a3a, pants: 0x1e1e1e, cap: 0x111111, sleeve: true },
 };
-const HEALTH = { civ: 60, cop: 100, swat: 170, guard: 110, gang: 90, target: 160 };
-const ARMED = { cop: 'pistol', swat: 'smg', guard: 'pistol', gang: 'pistol', target: 'pistol', civ: 'fists' };
-const ACC = { cop: 0.42, swat: 0.5, guard: 0.38, gang: 0.33, target: 0.3, civ: 0 };
-const DMG = { pistol: 9, smg: 6, shotgun: 18, fists: 7 };
+const HEALTH = { civ: 60, cop: 100, swat: 170, guard: 110, gang: 90, target: 160, crim: 80 };
+const ACC = { cop: 0.42, swat: 0.5, guard: 0.38, gang: 0.33, target: 0.3, crim: 0.3, civ: 0 };
+export const NPC_DMG = { pistol: 9, smg: 6, shotgun: 18, rifle: 10, fists: 7, bat: 14, knife: 16 };
+const MELEE = { fists: 1, bat: 1, knife: 1 };
+
+function defaultWeapon(kind) {
+  switch (kind) {
+    case 'cop': return 'pistol';
+    case 'swat': return 'smg';
+    case 'guard': case 'target': return 'pistol';
+    case 'gang': return pick(['pistol', 'pistol', 'bat', 'knife', 'smg', 'fists']);
+    case 'crim': return pick(['pistol', 'bat', 'fists', 'knife']);
+    default: return 'fists';
+  }
+}
 
 function cornerPos(i, j, k) {
   const b = blockRect(i, j), m = 2;
@@ -28,32 +40,39 @@ const CROSS = { 0: [[-1, 0, 1], [0, -1, 3]], 1: [[1, 0, 0], [0, -1, 2]], 2: [[1,
 export class Ped {
   constructor(kind, x, z, opts = {}) {
     this.kind = kind;
-    this.char = new Character({ ...randomLook(), ...(LOOK[kind] || {}), ...(opts.look || {}) });
+    this.gang = opts.gang || null;
+    let look = { ...randomLook(), ...(LOOK[kind] || {}) };
+    if (kind === 'gang' && this.gang) { const g = GANGS[this.gang]; look = { ...look, shirt: g.color, cap: new THREE.Color(g.color).multiplyScalar(0.55).getHex() }; }
+    this.char = new Character({ ...look, ...(opts.look || {}) });
     G.scene.add(this.char.root);
     this.pos = new THREE.Vector3(x, groundHeight(x, z), z);
+    this.home = this.pos.clone();
     this.h = opts.h ?? rand(-3, 3);
     this.health = opts.health ?? HEALTH[kind];
-    this.weapon = opts.weapon ?? ARMED[kind];
+    this.weapon = opts.weapon ?? defaultWeapon(kind);
     this.acc = ACC[kind];
     this.state = 'idle'; this.stateT = 0; this.dead = false; this.removed = false;
     this.speed = 0; this.vel = new THREE.Vector3(); this.spin = 0;
-    this.money = kind === 'civ' ? randInt(5, 70) : 0;
+    this.money = kind === 'civ' ? randInt(5, 70) : kind === 'gang' || kind === 'crim' ? randInt(20, 150) : 0;
     this.tough = kind === 'civ' && Math.random() < 0.15;
-    this.fireT = rand(0.6, 1.6); this.burst = 0; this.punchT = 0;
+    this.fireT = rand(0.6, 1.6); this.burst = 0; this.punchT = 0; this.thinkT = Math.random() * 0.4;
+    this.target = null;
     this.aggro = false; this.mission = !!opts.mission; this.deadT = 0; this.stuckT = 0; this.lastPos = this.pos.clone(); this.sideT = 0; this.side = 1;
     this.walkSpeed = rand(1.2, 1.6);
-    this.char.setWeaponVisible(this.weapon !== 'fists', this.weapon === 'smg' || this.weapon === 'shotgun');
+    this.char.setWeapon(this.weapon);
     this.char.root.position.copy(this.pos);
     if (kind === 'civ') this.initWalk();
+    else if (kind === 'gang') this.state = 'hang';
   }
   get isCop() { return this.kind === 'cop' || this.kind === 'swat'; }
+  get subdued() { return !this.dead && (this.state === 'stunned' || this.state === 'handsup' || this.state === 'getup'); }
   initWalk() {
-    const i = clamp(Math.floor((this.pos.x + HALF) / CELL), 0, N - 1), j = clamp(Math.floor((this.pos.z + HALF) / CELL), 0, N - 1);
-    this.bi = i; this.bj = j;
+    const b = blockIndex(this.pos.x, this.pos.z);
+    this.bi = b.i; this.bj = b.j;
     let best = 0, bd = Infinity;
-    for (let k = 0; k < 4; k++) { const c = cornerPos(i, j, k); const d = Math.hypot(c.x - this.pos.x, c.z - this.pos.z); if (d < bd) { bd = d; best = k; } }
+    for (let k = 0; k < 4; k++) { const c = cornerPos(b.i, b.j, k); const d = Math.hypot(c.x - this.pos.x, c.z - this.pos.z); if (d < bd) { bd = d; best = k; } }
     this.corner = best; this.dir = Math.random() < 0.5 ? 1 : -1;
-    this.target = cornerPos(i, j, best);
+    this.target = null; this.walkTo = cornerPos(b.i, b.j, best);
     this.state = 'walk';
   }
   nextCorner() {
@@ -62,51 +81,75 @@ export class Ped {
       const opts = CROSS[k].filter(([di, dj]) => this.bi + di >= 0 && this.bi + di < N && this.bj + dj >= 0 && this.bj + dj < N);
       if (opts.length) {
         const [di, dj, nk] = pick(opts);
-        this.bi += di; this.bj += dj; this.corner = nk; this.target = cornerPos(this.bi, this.bj, nk); return;
+        this.bi += di; this.bj += dj; this.corner = nk; this.walkTo = cornerPos(this.bi, this.bj, nk); return;
       }
     }
     this.corner = (k + this.dir + 4) % 4;
-    this.target = cornerPos(this.bi, this.bj, this.corner);
+    this.walkTo = cornerPos(this.bi, this.bj, this.corner);
   }
   flee(from, t = rand(7, 12)) {
-    if (this.dead || this.state === 'ragdoll' || this.state === 'getup') return;
-    if (this.kind !== 'civ' && this.kind !== 'target') return;
-    this.state = 'flee'; this.stateT = t; this.fleeFrom = from.clone ? from.clone() : new THREE.Vector3(from.x, 0, from.z);
+    if (this.dead || this.state === 'ragdoll' || this.state === 'getup' || this.state === 'stunned') return;
+    if (this.kind !== 'civ' && this.kind !== 'target' && this.kind !== 'crim') return;
+    this.state = 'flee'; this.stateT = t; this.fleeFrom = new THREE.Vector3(from.x, 0, from.z);
     if (Math.random() < 0.3) G.audio && G.audio.scream(this.pos);
   }
   scare(from) {
-    if (this.kind === 'civ' && !this.dead && this.state !== 'fight') this.flee(from);
-    else if (!this.isCop && this.kind !== 'civ' && !this.dead) this.aggro = true;
+    if (this.dead || this.state === 'stunned' || this.state === 'handsup' || this.state === 'waiting') return;
+    if (this.kind === 'civ' && this.state !== 'fight') this.flee(from);
+    else if (this.kind === 'gang' || this.kind === 'guard' || this.kind === 'crim') { if (!this.target) this.state = 'combat'; }
+  }
+  // hands up when threatened with a gun
+  surrender(t = 6) {
+    if (this.dead || this.state === 'ragdoll' || this.state === 'stunned' || this.state === 'getup') return false;
+    if (this.kind !== 'civ' && this.kind !== 'crim') return false;
+    if (this.kind === 'crim' && this.state === 'combat' && Math.random() < 0.6) return false;
+    this.state = 'handsup'; this.stateT = t; this.speed = 0; this.char.pose('handsup');
+    return true;
+  }
+  stun(kind, t, src) {
+    if (this.dead) return;
+    if (src === 'player') this.crimeFromPlayer(false);
+    this.stunKind = kind; this.state = 'stunned'; this.stateT = t; this.speed = 0;
+    if (kind === 'taser') this.char.setDead(true); else this.char.pose('cover');
+    G.audio && G.audio.cough(this.pos);
+  }
+  crimeFromPlayer(killed) {
+    const C = G.career, cop = C && C.faction === 'police' && C.onDuty;
+    if (this.kind === 'civ') crime(killed ? 'killCiv' : 'assault', this.pos);
+    else if (this.isCop) crime(killed ? 'killCop' : 'hitCop', this.pos);
+    else if (killed && !this.aggro && !this.mission && !(cop && (this.kind === 'crim' || this.kind === 'gang'))) crime('killCiv', this.pos);
+    if (this.kind !== 'civ') this.aggro = true;
   }
   takeDamage(dmg, src, dir, opts = {}) {
     if (this.dead) return;
     this.health -= dmg;
     const killed = this.health <= 0;
     if (src === 'player') {
-      if (this.kind === 'civ') crime(killed ? 'killCiv' : 'assault', this.pos);
-      else if (this.isCop) crime(killed ? 'killCop' : 'hitCop', this.pos);
-      this.aggro = true;
-      if (killed) G.stats.kills++;
-    }
+      this.crimeFromPlayer(killed);
+      if (killed) { G.stats.kills++; G.onPedKilled && G.onPedKilled(this); }
+    } else if (src === 'npc' && opts.from && !this.dead && this.kind !== 'civ' && !this.target) this.state = 'combat';
     if (opts.fling) {
       this.state = 'ragdoll'; this.stateT = 0; this.vel.copy(opts.fling); this.spin = (Math.random() - 0.5) * 12;
       this.killedBy = src;
       return;
     }
     if (killed) { this.die(src); return; }
+    if (this.state === 'stunned' || this.state === 'handsup') this.state = 'idle';
     if (this.kind === 'civ') {
       if (this.tough && src === 'player' && !opts.explosion) { this.state = 'fight'; this.aggro = true; }
       else this.flee(G.player.worldPos());
     } else if (this.kind === 'target' && this.aggro) this.flee(G.player.worldPos(), 999);
-    else if (!this.isCop || G.wanted.stars > 0) this.state = 'combat';
+    else if (!this.isCop || G.wanted.stars > 0 || this.aggro) this.state = 'combat';
   }
   die(src) {
     if (this.dead) return;
     this.dead = true; this.state = 'dead'; this.deadT = 0; this.health = 0;
     this.char.setDead(true);
     if (this.money > 0 && Math.random() < 0.7) spawnPickup('cash', this.pos.x + 0.5, this.pos.z, this.money, { ttl: 40 });
-    if ((this.kind === 'cop' || this.kind === 'guard' || this.kind === 'gang') && Math.random() < 0.5) spawnPickup('ammo', this.pos.x - 0.5, this.pos.z, 12, { ttl: 40, weapon: 'pistol' });
-    if (this.kind === 'swat' && Math.random() < 0.6) spawnPickup('ammo', this.pos.x - 0.5, this.pos.z, 30, { ttl: 40, weapon: 'smg' });
+    if ((this.isCop || this.kind === 'guard' || this.kind === 'gang' || this.kind === 'crim') && this.weapon !== 'fists' && Math.random() < 0.5) {
+      const w = this.weapon === 'smg' ? 'smg' : this.weapon === 'bat' ? 'bat' : this.weapon === 'knife' ? 'knife' : 'pistol';
+      spawnPickup('ammo', this.pos.x - 0.5, this.pos.z, w === 'smg' ? 30 : 12, { ttl: 40, weapon: w });
+    }
   }
   moveToward(tx, tz, speed, dt) {
     const dx = tx - this.pos.x, dz = tz - this.pos.z, d = Math.hypot(dx, dz);
@@ -118,24 +161,84 @@ export class Ped {
     this.speed = speed;
     return d;
   }
+  hostileToPlayer() {
+    const C = G.career, P = G.player;
+    if (P.dead) return false;
+    if (this.aggro) return true;
+    if (this.isCop) return G.wanted.stars > 0;
+    const d = this.pos.distanceTo(P.worldPos());
+    if (this.kind === 'gang') return !!this.gang && C.faction !== this.gang && GANGS[this.gang].rival === C.faction && d < 24;
+    if (this.kind === 'crim') return C.faction === 'police' && C.onDuty && d < 30;
+    return false;
+  }
+  hostileToPed(o) {
+    if (o === this || o.dead || o.removed || o.state === 'ragdoll') return false;
+    if (this.kind === 'gang' && o.kind === 'gang') return this.gang !== o.gang;
+    if (this.isCop) return o.kind === 'crim' || ((o.kind === 'gang' || o.kind === 'guard') && o.target === 'player' && G.career.faction === 'police');
+    if (this.kind === 'crim') return o.isCop;
+    if (this.kind === 'gang' && this.target === null && o.isCop) return false;
+    return false;
+  }
+  pickTarget() {
+    let best = null, bd = 32;
+    if (this.hostileToPlayer()) { best = 'player'; bd = this.pos.distanceTo(G.player.worldPos()); }
+    if (this.kind === 'civ' || this.kind === 'target') return best;
+    for (const o of G.peds) {
+      if (!this.hostileToPed(o)) continue;
+      const d = this.pos.distanceTo(o.pos);
+      if (d < bd * 0.8) { bd = d; best = o; }
+    }
+    return best;
+  }
   update(dt) {
     this.stateT -= dt;
     const P = G.player, pp = P.worldPos();
+    // periodically re-evaluate who to fight
+    this.thinkT -= dt;
+    if (this.thinkT <= 0 && !this.dead) {
+      this.thinkT = 0.4;
+      if (['hang', 'idle', 'combat', 'fight', 'walk'].includes(this.state) && this.kind !== 'civ') {
+        const t = this.pickTarget();
+        this.target = t;
+        if (t && this.state !== 'combat' && this.state !== 'fight') this.state = this.kind === 'target' ? 'flee' : 'combat';
+        if (this.state === 'flee') this.fleeFrom = pp.clone();
+      }
+    }
     switch (this.state) {
       case 'walk': {
-        const d = this.moveToward(this.target.x, this.target.z, this.walkSpeed, dt);
+        const d = this.moveToward(this.walkTo.x, this.walkTo.z, this.walkSpeed, dt);
         if (d < 0.6) this.nextCorner();
+        break;
+      }
+      case 'hang': {
+        if (!this.wander || this.stateT <= 0) { this.wander = { x: this.home.x + rand(-4, 4), z: this.home.z + rand(-4, 4) }; this.stateT = rand(3, 8); }
+        const d = Math.hypot(this.wander.x - this.pos.x, this.wander.z - this.pos.z);
+        if (d > 0.5) this.moveToward(this.wander.x, this.wander.z, 1.1, dt); else this.speed = 0;
         break;
       }
       case 'flee': {
         const f = this.fleeFrom;
-        let dx = this.pos.x - f.x, dz = this.pos.z - f.z; const d = Math.hypot(dx, dz) || 1;
-        this.moveToward(this.pos.x + (dx / d) * 5, this.pos.z + (dz / d) * 5, 5.6, dt);
+        const dx = this.pos.x - f.x, dz = this.pos.z - f.z, d = Math.hypot(dx, dz) || 1;
+        this.moveToward(this.pos.x + (dx / d) * 5, this.pos.z + (dz / d) * 5, this.kind === 'crim' ? 6.2 : 5.6, dt);
+        if (this.kind === 'crim' && this.fleeFrom !== pp) this.fleeFrom.copy(pp);
         if (this.stateT <= 0 && this.kind === 'civ') this.initWalk();
         break;
       }
+      case 'handsup':
+        this.speed = 0;
+        if (this.stateT <= 0) { this.char.pose(null); this.char.setWeapon(this.weapon); if (this.kind === 'civ') this.flee(pp); else this.state = 'combat'; }
+        break;
+      case 'stunned':
+        this.speed = 0;
+        if (this.stunKind === 'taser') this.char.body.rotation.z = Math.sin(G.time * 45) * 0.06;
+        else { this.pos.x += Math.sin(G.time * 2 + this.h) * dt * 0.4; this.pos.z += Math.cos(G.time * 1.7 + this.h) * dt * 0.4; }
+        if (this.stateT <= 0) {
+          this.char.body.rotation.z = 0; this.char.setDead(false); this.char.pose(null); this.char.setWeapon(this.weapon);
+          if (this.kind === 'civ') this.flee(pp); else { this.aggro = this.aggro || this.kind !== 'cop'; this.state = 'combat'; }
+        }
+        break;
       case 'ragdoll': {
-        this.stateT += dt * 2; // counts up while airborne
+        this.stateT += dt * 2;
         this.vel.y -= 20 * dt;
         this.pos.addScaledVector(this.vel, dt);
         this.char.body.rotation.x += this.spin * dt;
@@ -153,14 +256,12 @@ export class Ped {
       }
       case 'getup':
         if (this.stateT <= 0) {
-          this.char.setDead(false);
+          this.char.setDead(false); this.char.setWeapon(this.weapon);
           if (this.kind === 'civ') this.flee(pp); else this.state = 'combat';
         }
         break;
-      case 'idle':
+      case 'idle': case 'waiting':
         this.speed = 0;
-        if (this.aggro && this.kind !== 'civ') this.state = this.kind === 'target' ? 'flee' : 'combat';
-        if (this.state === 'flee') this.fleeFrom = pp.clone();
         break;
       case 'fight': case 'combat': this.combat(dt); break;
       case 'leave': {
@@ -177,11 +278,10 @@ export class Ped {
       }
       case 'dead': this.deadT += dt; break;
     }
-    if (this.state !== 'ragdoll' && this.state !== 'dead' && this.state !== 'getup') {
+    const still = this.state === 'ragdoll' || this.state === 'dead' || this.state === 'getup' || (this.state === 'stunned' && this.stunKind === 'taser');
+    if (!still) {
       collideCircle(this.pos, 0.32, this.pos.y);
-      const gy = groundHeight(this.pos.x, this.pos.z);
-      this.pos.y = damp(this.pos.y, gy, 20, dt);
-      // stuck detection: sidestep around obstacles
+      this.pos.y = damp(this.pos.y, groundHeight(this.pos.x, this.pos.z), 20, dt);
       if (this.speed > 1) {
         this.stuckT += dt;
         if (this.stuckT > 0.8) {
@@ -194,26 +294,50 @@ export class Ped {
     r.position.copy(this.pos); r.rotation.y = this.h;
     r.visible = G.camera.position.distanceTo(this.pos) < 140;
     if (!r.visible) return;
-    if (this.state !== 'ragdoll' && this.state !== 'dead' && this.state !== 'getup') {
-      const aiming = (this.state === 'combat' && this.weapon !== 'fists' && this.speed < 0.5);
-      this.char.animate(dt, this.speed, aiming, this.weapon === 'smg');
+    if (!still && this.state !== 'stunned' && this.state !== 'handsup') {
+      const aiming = this.state === 'combat' && !MELEE[this.weapon] && this.speed < 0.5;
+      this.char.animate(dt, this.speed, aiming, this.weapon === 'smg' || this.weapon === 'rifle' || this.weapon === 'shotgun');
     }
+  }
+  targetPos() {
+    if (this.target === 'player') return G.player.worldPos();
+    if (this.target && !this.target.dead && !this.target.removed) return this.target.pos;
+    return null;
   }
   combat(dt) {
     const P = G.player;
-    if (P.dead) { this.speed = 0; this.char.animate(dt, 0); return; }
-    const tp = P.worldPos();
+    if (this.target === 'player' && P.dead) this.target = null;
+    if (this.target && this.target !== 'player' && (this.target.dead || this.target.removed)) this.target = null;
+    if (!this.target && this.state === 'combat') {
+      // nothing to fight: go back to normal behaviour
+      if (this.kind === 'gang') { this.state = 'hang'; this.home.copy(this.pos); }
+      else if (this.isCop && G.wanted.stars === 0) this.state = this.mission ? 'idle' : 'leave';
+      else if (this.kind === 'crim') this.flee(P.worldPos(), 30);
+      else if (!this.isCop) this.state = 'idle';
+      if (!this.isCop || G.wanted.stars === 0) { this.speed = 0; this.char.animate(dt, 0); return; }
+      this.target = 'player';
+    }
+    if (this.state === 'fight') this.target = 'player';
+    const tp = this.targetPos(); if (!tp) { this.state = 'idle'; return; }
+    const vsPlayer = this.target === 'player';
     const dx = tp.x - this.pos.x, dz = tp.z - this.pos.z, d = Math.hypot(dx, dz);
     // cops board their car when the player drives off
-    if (this.isCop && this.car && !this.car.dead && !this.car.removed && P.vehicle && d > 35 && this.pos.distanceTo(this.car.pos) < 60) { this.state = 'board'; return; }
-    const arrest = this.isCop && G.wanted.stars <= 1 && !P.shotCops;
-    if (this.weapon === 'fists' || arrest || this.state === 'fight') {
-      if (d > 1.1) this.moveToward(tp.x, tp.z, arrest ? 4.8 : 5, dt);
+    if (vsPlayer && this.isCop && this.car && !this.car.dead && !this.car.removed && P.vehicle && d > 35 && this.pos.distanceTo(this.car.pos) < 60) { this.state = 'board'; return; }
+    const arrest = vsPlayer && this.isCop && G.wanted.stars <= 1 && !P.shotCops;
+    if (MELEE[this.weapon] || arrest || this.state === 'fight') {
+      if (d > 1.2) this.moveToward(tp.x, tp.z, arrest ? 4.8 : 5, dt);
       else {
         this.speed = 0; this.h = Math.atan2(dx, dz);
-        if (!arrest) {
-          this.punchT -= dt;
-          if (this.punchT <= 0 && !P.vehicle) { this.punchT = 1; this.char.punch(); P.takeDamage(7, 'npc'); G.audio && G.audio.punch(this.pos); }
+        this.punchT -= dt;
+        if (this.punchT <= 0) {
+          this.punchT = 1;
+          if (arrest) {
+            if (!P.vehicle && Math.random() < 0.3) { P.stun(2.5); this.char.punch(); G.audio && G.audio.taser(); }
+          } else {
+            this.char.punch(this.weapon === 'bat'); const dmg = NPC_DMG[this.weapon] || 7;
+            if (vsPlayer) { if (!P.vehicle) P.takeDamage(dmg, 'npc'); } else this.target.takeDamage(dmg * 1.5, 'npc', null, { from: this.pos });
+            G.audio && G.audio.punch(this.pos);
+          }
         }
       }
       return;
@@ -225,11 +349,12 @@ export class Ped {
     this.fireT -= dt;
     if (this.fireT <= 0 && los && d < 60) {
       const w = this.weapon;
-      if (w === 'smg') { this.burst = (this.burst + 1) % 6; this.fireT = this.burst === 0 ? rand(0.8, 1.4) : 0.11; }
+      if (w === 'smg' || w === 'rifle') { this.burst = (this.burst + 1) % 6; this.fireT = this.burst === 0 ? rand(0.8, 1.4) : 0.11; }
       else this.fireT = rand(0.7, 1.3);
       const fx = Math.sin(this.h), fz = Math.cos(this.h);
-      const muzzle = new THREE.Vector3(this.pos.x + fx * 0.6 + Math.cos(this.h) * 0.25, this.pos.y + 1.45, this.pos.z + fz * 0.6 - Math.sin(this.h) * 0.25);
-      npcShoot(muzzle, this.acc, DMG[w] || 8, w);
+      const muzzle = new THREE.Vector3(this.pos.x + fx * 0.6 - fz * 0.25, this.pos.y + 1.45, this.pos.z + fz * 0.6 + fx * 0.25);
+      if (vsPlayer) npcShoot(muzzle, this.acc, NPC_DMG[w] || 8, w);
+      else npcShootPed(muzzle, this.target, this.acc, NPC_DMG[w] || 8, w);
     }
   }
   remove() {
@@ -240,13 +365,15 @@ export class Ped {
 }
 
 // ----- population & car impacts -----
-let spawnT = 0;
-function randomSidewalkSpot(px, pz, minD, maxD) {
-  for (let t = 0; t < 12; t++) {
-    const i = Math.floor(Math.random() * N), j = Math.floor(Math.random() * N);
+let spawnT = 0, gangT = 0;
+export function randomSidewalkSpot(px, pz, minD, maxD, filter = null) {
+  const c = blockIndex(px, pz), span = Math.ceil(maxD / CELL) + 1;
+  for (let t = 0; t < 16; t++) {
+    const i = clamp(c.i + randInt(-span, span), 0, N - 1), j = clamp(c.j + randInt(-span, span), 0, N - 1);
+    if (filter && !filter(i, j)) continue;
     const k = Math.floor(Math.random() * 4), a = cornerPos(i, j, k), b = cornerPos(i, j, (k + 1) % 4), f = Math.random();
     const x = a.x + (b.x - a.x) * f, z = a.z + (b.z - a.z) * f, d = Math.hypot(x - px, z - pz);
-    if (d >= minD && d <= maxD) return { x, z };
+    if (d >= minD && d <= maxD) return { x, z, i, j };
   }
   return null;
 }
@@ -254,6 +381,11 @@ export function spawnPed(kind, x, z, opts) {
   const p = new Ped(kind, x, z, opts);
   G.peds.push(p);
   return p;
+}
+function inView(x, z, pp, maxD) {
+  const cf = new THREE.Vector3(); G.camera.getWorldDirection(cf);
+  const dx = x - pp.x, dz = z - pp.z, d = Math.hypot(dx, dz);
+  return d < maxD && (dx * cf.x + dz * cf.z) / d > 0.3;
 }
 export function updatePeds(dt) {
   const P = G.player, pp = P.worldPos();
@@ -275,13 +407,11 @@ export function updatePeds(dt) {
         v.vx *= 0.94; v.vz *= 0.94;
         G.audio && G.audio.thud(p.pos);
         G.particles.blood(p.pos.clone().setY(p.pos.y + 1), 10);
-        if (src === 'player' && p.kind === 'civ') crime(p.health <= 0 ? 'killCiv' : 'assault', p.pos);
       } else {
         const s = Math.sin(v.h), c = Math.cos(v.h);
         const px = hw - Math.abs(l.lx), pz = hl - Math.abs(l.lz);
         let nlx = 0, nlz = 0;
         if (px < pz) nlx = Math.sign(l.lx) * px; else nlz = Math.sign(l.lz) * pz;
-        // local -> world: lx axis = (cos h, -sin h), lz axis = (sin h, cos h)
         p.pos.x += nlx * c + nlz * s; p.pos.z += -nlx * s + nlz * c;
         if (sp > 1.5 && p.kind === 'civ' && p.state === 'walk') p.flee(v.pos);
       }
@@ -290,22 +420,29 @@ export function updatePeds(dt) {
 
   // population management
   const desired = G.quality === 'low' ? 18 : G.quality === 'medium' ? 28 : 40;
-  let civs = 0;
+  let civs = 0, gangs = 0;
   for (const p of G.peds) {
     if (p.removed) continue;
     const d = Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z);
     if (p.kind === 'civ' && !p.mission) { civs++; if (d > 150) p.remove(); }
+    if (p.kind === 'gang' && !p.mission) { gangs++; if (d > 170) p.remove(); }
     if (p.dead && (p.deadT > 45 || (p.deadT > 8 && d > 60))) p.remove();
-    if (!p.mission && p.kind !== 'civ' && G.wanted.stars === 0 && d > 90) p.remove();
+    if (!p.mission && (p.isCop || p.kind === 'guard' || p.kind === 'crim') && G.wanted.stars === 0 && d > 90 && !p.target) p.remove();
   }
   spawnT -= dt;
   if (civs < desired && spawnT <= 0) {
     spawnT = 0.1;
     const s = randomSidewalkSpot(pp.x, pp.z, 55, 125);
-    if (s) {
-      const cf = new THREE.Vector3(); G.camera.getWorldDirection(cf);
-      const dx = s.x - pp.x, dz = s.z - pp.z, d = Math.hypot(dx, dz);
-      if (!(d < 90 && (dx * cf.x + dz * cf.z) / d > 0.3)) spawnPed('civ', s.x, s.z);
+    if (s && !inView(s.x, s.z, pp, 90)) spawnPed('civ', s.x, s.z);
+  }
+  // gang members hang out in their territory
+  gangT -= dt;
+  if (gangT <= 0 && gangs < 12) {
+    gangT = 1.5;
+    const s = randomSidewalkSpot(pp.x, pp.z, 50, 130, (i, j) => !!gangAtBlock(i, j));
+    if (s && !inView(s.x, s.z, pp, 80)) {
+      const gang = gangAtBlock(s.i, s.j), n = randInt(2, 4);
+      for (let k = 0; k < n; k++) spawnPed('gang', s.x + rand(-2, 2), s.z + rand(-2, 2), { gang });
     }
   }
   if (G.peds.some((p) => p.removed)) G.peds = G.peds.filter((p) => !p.removed);

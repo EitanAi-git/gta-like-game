@@ -2,21 +2,22 @@
 import * as THREE from 'three';
 import { G } from './state.js';
 import { initInput, endFrame, keyPressed, requestLock, releaseLock, mouse } from './input.js';
-import { buildWorld, randomLaneSpot, groundHeight } from './world.js';
+import { buildWorld, randomLaneSpot, groundHeight, updateWorld } from './world.js';
 import { Sky } from './sky.js';
 import { Particles } from './particles.js';
 import { initCombat, updateCombat } from './combat.js';
 import { Player, updateCamera } from './player.js';
-import { Vehicle, updateVehicles, manageTraffic, spawnTraffic } from './vehicle.js';
+import { Vehicle, updateVehicles, manageTraffic, spawnTraffic, manageParked } from './vehicle.js';
 import { updatePeds, spawnPed } from './peds.js';
 import { Wanted } from './police.js';
 import { Missions } from './missions.js';
+import { Careers } from './careers.js';
 import { updatePickups } from './pickups.js';
 import { HUD } from './hud.js';
 import { GameAudio } from './audio.js';
 import { fmtMoney, pick } from './util.js';
 
-const SAVE_KEY = 'harborCityHustle_v1';
+const SAVE_KEY = 'harborCityHustle_v2';
 const DAY_SECONDS = 16 * 60; // one in-game day lasts 16 real minutes
 const $ = (id) => document.getElementById(id);
 
@@ -24,7 +25,7 @@ function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) ||
 function writeSave() {
   try {
     const P = G.player;
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: Math.floor(P.money), missionIndex: G.missions.index, inv: P.inv, cur: P.cur, tod: G.tod, quality: G.quality, settings: G.settings }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: Math.floor(P.money), missionIndex: G.missions.index, inv: P.inv, cur: P.cur, tod: G.tod, quality: G.quality, settings: G.settings, look: G.careers.civLook ? null : P.look, ...G.careers.serialize() }));
   } catch (e) { /* storage unavailable */ }
 }
 G.save = writeSave;
@@ -58,7 +59,7 @@ addEventListener('resize', resize);
 function applyQuality(q) {
   G.quality = q; resScale = 1;
   if (G.sky) G.sky.setQuality(q);
-  camera.far = q === 'low' ? 430 : q === 'medium' ? 520 : 620; camera.updateProjectionMatrix();
+  camera.far = q === 'low' ? 430 : q === 'medium' ? 540 : 680; camera.updateProjectionMatrix();
   resize();
 }
 
@@ -74,7 +75,8 @@ G.player = player;
 player.h = Math.PI; G.cam.yaw = Math.PI;
 if (saved) {
   player.money = saved.money ?? 500;
-  if (saved.inv) for (const k in saved.inv) Object.assign(player.inv[k], saved.inv[k]);
+  if (saved.inv) for (const k in saved.inv) if (player.inv[k]) Object.assign(player.inv[k], saved.inv[k]);
+  if (saved.look) player.setLook(saved.look); else if (saved.civLook) player.setLook(saved.civLook);
   if (saved.cur && player.inv[saved.cur]?.owned) player.cur = saved.cur;
   if (typeof saved.tod === 'number') G.tod = saved.tod;
 }
@@ -83,14 +85,8 @@ G.hud = new HUD();
 G.audio = new GameAudio();
 G.audio.setVolume(G.settings.volume);
 G.missions = new Missions(saved || {});
+G.careers = new Careers(saved || {});
 
-// parked cars
-const parkTypes = ['sedan', 'compact', 'muscle', 'sports', 'van', 'sedan', 'compact'];
-const spots = G.world.parkingSpots.filter((s, i) => s.police || i % 2 === 0).slice(0, 18);
-for (const s of spots) {
-  const v = new Vehicle(s.police ? 'police' : pick(parkTypes), s.x, s.z, s.h);
-  v.parked = true; G.vehicles.push(v);
-}
 // a ride right outside the safehouse
 const starter = new Vehicle('muscle', poi.safehouse.x - 6, poi.safehouse.z + 6, Math.PI / 2, 0x1f6fd1);
 starter.parked = true; G.vehicles.push(starter);
@@ -178,8 +174,10 @@ function respawnAfterDeath() {
   const wasted = deathKind === 'wasted';
   const fee = wasted ? Math.min(player.money, 200 + Math.floor(player.money * 0.05)) : Math.min(player.money, 300 + Math.floor(player.money * 0.1));
   player.addMoney(-fee);
-  const spot = wasted ? poi.hospital : poi.police;
-  player.respawn({ x: spot.x, z: spot.z + 2 });
+  const pp = player.pos, near = (list) => list.reduce((b, p) => (Math.hypot(p.spawn.x - pp.x, p.spawn.z - pp.z) < Math.hypot(b.spawn.x - pp.x, b.spawn.z - pp.z) ? p : b));
+  const spot = (wasted ? near(poi.hospitals) : near(poi.police)).spawn;
+  if (G.career.onDuty) G.careers.setDuty(false);
+  player.respawn({ x: spot.x, z: spot.z });
   if (!wasted) { for (const k of ['smg', 'shotgun']) { player.inv[k].ammo = Math.floor(player.inv[k].ammo / 2); } }
   G.wanted.clear();
   for (const p of G.peds) if (p.isCop || p.aggro) p.remove();
@@ -216,8 +214,9 @@ function frame() {
   if (!G.started) { // attract mode: slow orbit over the city
     menuT += dt;
     const a = menuT * 0.05;
-    camera.position.set(Math.cos(a) * 220, 120, Math.sin(a) * 220); camera.lookAt(0, 20, 0);
+    camera.position.set(Math.cos(a) * 260, 140, Math.sin(a) * 260); camera.lookAt(0, 20, 0);
     sky.update(dt, P0);
+    updateWorld(camera.position, camera.far);
     for (const v of G.vehicles) v.updateVisual(dt);
     renderer.render(scene, camera);
     endFrame();
@@ -226,8 +225,8 @@ function frame() {
   if (keyPressed('KeyM') && (G.mapOpen || (!G.uiOpen && !G.paused))) toggleMap(!G.mapOpen);
   if (G.mapOpen && keyPressed('Escape')) toggleMap(false);
   if (!G.paused && keyPressed('KeyP')) setPaused(true);
-  if (G.uiOpen && !G.mapOpen && keyPressed('Escape')) G.hud.closeShop();
-  if (G.paused) { renderer.render(scene, camera); endFrame(); return; }
+  if (G.uiOpen && !G.mapOpen && keyPressed('Escape')) G.hud.closeMenu();
+  if (G.paused || G.hud.menuBuild) { renderer.render(scene, camera); endFrame(); return; }
 
   if (player.dead) { dt *= 0.45; deathT -= raw; if (deathT <= 0 && deathKind) respawnAfterDeath(); }
   G.time += dt;
@@ -237,8 +236,10 @@ function frame() {
   player.update(dt);
   updateVehicles(dt);
   manageTraffic(dt);
+  manageParked(dt);
   updatePeds(dt);
   G.wanted.update(dt);
+  G.careers.update(dt);
   G.missions.update(dt);
   updatePickups(dt);
   if (!G.prompt && !player.vehicle && !player.dead) {
@@ -249,6 +250,7 @@ function frame() {
     }
   }
   updateCamera(dt);
+  updateWorld(camera.position, camera.far);
   updateHeadlight();
   sky.update(dt, player.worldPos());
   G.particles.update(dt);

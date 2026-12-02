@@ -12,64 +12,109 @@ export const TYPES = {
   sedan: { name: 'Cruiser', len: 4.7, wid: 1.9, hgt: 1.45, style: 'sedan', maxSpeed: 45, accel: 13, brake: 28, grip: 9, steer: 0.58, mass: 1400, hp: 1000 },
   sports: { name: 'Viper GT', len: 4.4, wid: 1.96, hgt: 1.18, style: 'sports', maxSpeed: 68, accel: 22, brake: 34, grip: 11, steer: 0.56, mass: 1250, hp: 800 },
   muscle: { name: 'Stallion', len: 4.8, wid: 1.95, hgt: 1.3, style: 'sports', maxSpeed: 58, accel: 19, brake: 29, grip: 8.5, steer: 0.55, mass: 1500, hp: 1000 },
+  super: { name: 'Zentra X', len: 4.5, wid: 2.0, hgt: 1.1, style: 'sports', maxSpeed: 80, accel: 27, brake: 38, grip: 12.5, steer: 0.56, mass: 1300, hp: 750 },
+  pickup: { name: 'Ranchero', len: 5.2, wid: 2.0, hgt: 1.75, style: 'pickup', maxSpeed: 41, accel: 11, brake: 25, grip: 8.5, steer: 0.52, mass: 1900, hp: 1250 },
   van: { name: 'Haul Van', len: 5.3, wid: 2.1, hgt: 2.35, style: 'van', maxSpeed: 33, accel: 9, brake: 22, grip: 8, steer: 0.5, mass: 2200, hp: 1300 },
   taxi: { name: 'City Cab', len: 4.7, wid: 1.9, hgt: 1.45, style: 'sedan', maxSpeed: 43, accel: 13, brake: 28, grip: 9, steer: 0.58, mass: 1400, hp: 1000, color: 0xf2c200, taxi: true },
   police: { name: 'Police Cruiser', len: 4.8, wid: 1.95, hgt: 1.45, style: 'sedan', maxSpeed: 55, accel: 18, brake: 32, grip: 10, steer: 0.58, mass: 1600, hp: 1300, police: true, color: 0xf4f4f4 },
   swat: { name: 'Enforcer', len: 5.6, wid: 2.2, hgt: 2.4, style: 'van', maxSpeed: 44, accel: 13, brake: 26, grip: 9, steer: 0.5, mass: 3000, hp: 2400, police: true, color: 0x15181c },
 };
 const COLORS = [0xb0b6bd, 0x1d1f24, 0xe8e8e8, 0x8b1d1d, 0x1f3f8b, 0x2f5d3a, 0xc9a227, 0x5a5f66, 0x7a3e9d, 0xd2691e, 0x3b8ea5, 0x6b4226, 0xa01010, 0x0f6b6b];
-const TRAFFIC_TYPES = [['sedan', 30], ['compact', 24], ['taxi', 10], ['van', 12], ['sports', 6], ['muscle', 8]];
+const TRAFFIC_TYPES = [['sedan', 30], ['compact', 24], ['taxi', 10], ['van', 10], ['pickup', 10], ['sports', 5], ['muscle', 7], ['super', 1]];
 
 const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const BODY = [1, 1, 1], GLASS = [0.07, 0.09, 0.12], DARK = [0.09, 0.09, 0.1];
-// wheel: black tyre with silver rim caps, one mesh
+// wheel: rounded tyre (lathe) + rim with spokes, one mesh
 const wheelGeo = (() => {
-  const t = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 14).toNonIndexed(); t.rotateZ(Math.PI / 2);
-  const rim = new THREE.CylinderGeometry(0.22, 0.22, 0.28, 10).toNonIndexed(); rim.rotateZ(Math.PI / 2);
-  const g = mergeColored([{ geo: t, color: 0x151515 }, { geo: rim, color: 0xb8bcc2 }]);
-  t.dispose(); rim.dispose();
-  return g;
+  const prof = [[0.2, -0.13], [0.31, -0.135], [0.355, -0.1], [0.365, 0], [0.355, 0.1], [0.31, 0.135], [0.2, 0.13]].map(([r, y]) => new THREE.Vector2(r, y));
+  const tyre = new THREE.LatheGeometry(prof, 18); tyre.rotateZ(Math.PI / 2);
+  const rim = new THREE.CylinderGeometry(0.215, 0.215, 0.2, 16); rim.rotateZ(Math.PI / 2);
+  const hub = new THREE.CylinderGeometry(0.07, 0.07, 0.25, 8); hub.rotateZ(Math.PI / 2);
+  const parts = [{ geo: tyre, color: 0x141414 }, { geo: rim, color: 0x9aa0a8 }, { geo: hub, color: 0xd0d4da }];
+  for (let k = 0; k < 3; k++) parts.push({ geo: new THREE.BoxGeometry(0.24, 0.05, 0.4), color: 0xc8ccd2, pos: [0, 0, 0], rot: [(k / 3) * Math.PI, 0, 0] });
+  return mergeColored(parts);
 })();
 const M = {
-  wheel: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.5 }),
+  wheel: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.45 }),
   head: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff1cc, emissiveIntensity: 0.3 }),
   taxi: new THREE.MeshStandardMaterial({ color: 0xffe066, emissive: 0xffcc00, emissiveIntensity: 0.4 }),
   beam: null,
 };
 const beamGeo = new THREE.PlaneGeometry(5.5, 11); beamGeo.rotateX(-Math.PI / 2);
 const typeGeo = new Map();
+
+// Extrude a side-profile shape (x = length axis, y = height) across the car's width with rounded bevels.
+function extrudeSide(points, width, bevel = 0.07, arches = null) {
+  const sh = new THREE.Shape();
+  sh.moveTo(points[0][0], points[0][1]);
+  for (let k = 1; k < points.length; k++) sh.lineTo(points[k][0], points[k][1]);
+  if (arches) { // bottom edge, front to rear, with wheel arches cut out
+    for (const a of arches) { sh.lineTo(a.z + a.r, a.sill); sh.lineTo(a.z + a.r, a.y); sh.absarc(a.z, a.y, a.r, 0, Math.PI, false); sh.lineTo(a.z - a.r, a.sill); }
+  }
+  sh.closePath();
+  const d = Math.max(0.05, width - bevel * 2);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 12 });
+  g.translate(0, 0, -d / 2);
+  g.rotateY(-Math.PI / 2);
+  return g;
+}
+const PROFILES = {
+  sedan: { hood: 0.92, deck: 0.96, nose: 0.5, cabF: 0.22, roofF: 0.02, roofR: -0.28, cabR: -0.4 },
+  hatch: { hood: 0.95, deck: 1.02, nose: 0.42, cabF: 0.2, roofF: 0.03, roofR: -0.38, cabR: -0.47 },
+  sports: { hood: 0.72, deck: 0.82, nose: 0.6, cabF: 0.13, roofF: -0.06, roofR: -0.24, cabR: -0.38 },
+};
 // Body + cabin + bumpers + glass merged into one geometry per car type; vertex colours multiply the paint colour.
 function geometryFor(T) {
   if (typeGeo.has(T.name)) return typeGeo.get(T.name);
-  const parts = [], add = (w, h, d, color, x, y, z) => parts.push({ geo: B(w, h, d), color, pos: [x, y, z] });
-  const L = T.len, W = T.wid, H = T.hgt, cl = 0.3;
-  let lowH, roofY;
-  if (T.style === 'van') {
-    lowH = 0.75;
-    add(W, lowH, L, BODY, 0, cl + lowH / 2, 0);
-    const upH = H - cl - lowH;
-    add(W * 0.98, upH, L * 0.72, BODY, 0, cl + lowH + upH / 2, -L * 0.14);
-    add(W * 0.94, upH * 0.8, L * 0.22, GLASS, 0, cl + lowH + upH * 0.4, L * 0.3);
-    add(W * 0.96, 0.1, L * 0.22, BODY, 0, cl + lowH + upH * 0.8 + 0.05, L * 0.3);
-    roofY = H;
-    if (T.police) add(W * 1.005, 0.25, L * 0.5, DARK, 0, cl + lowH + 0.6, -L * 0.15);
+  const parts = [];
+  const add = (geo, color, pos = [0, 0, 0], rot = [0, 0, 0]) => parts.push({ geo, color, pos, rot });
+  const box = (w, h, d, color, x, y, z, rot) => add(B(w, h, d), color, [x, y, z], rot);
+  const L = T.len, W = T.wid, H = T.hgt, f = L / 2, r = -L / 2, sill = 0.3, wy = 0.36, ra = 0.46;
+  const arches = [{ z: f - 0.85, y: wy, r: ra, sill }, { z: r + 0.85, y: wy, r: ra, sill }];
+  let roofY, hoodY, deckY, lampY;
+  if (T.style === 'van' || T.style === 'pickup') {
+    const van = T.style === 'van';
+    hoodY = van ? 1.12 : 1.02; deckY = van ? H : 1.0;
+    const cabF = f - (van ? 1.05 : 1.55), cabR = van ? r : f - 2.6;
+    if (van) {
+      add(extrudeSide([[r + 0.1, sill], [r, sill + 0.15], [r, H - 0.12], [r + 0.12, H], [cabF, H], [f - 0.32, hoodY], [f - 0.05, hoodY - 0.1], [f, hoodY - 0.35], [f, sill + 0.15], [f - 0.1, sill]], W, 0.07, arches), BODY);
+      const len = Math.hypot(f - 0.32 - cabF, H - hoodY), ang = Math.asin((H - hoodY) / len);
+      box(W * 0.86, 0.04, len * 0.86, GLASS, 0, (H + hoodY) / 2 + 0.05, (cabF + f - 0.32) / 2 + 0.04, [ang, 0, 0]);
+      for (const sx of [-1, 1]) box(0.04, H - 1.45, 0.75, GLASS, sx * (W / 2 + 0.03), 1.25 + (H - 1.45) / 2, cabF - 0.45);
+      if (T.police) box(W * 1.02, 0.25, L * 0.5, DARK, 0, 1.25, -L * 0.15);
+      roofY = H;
+    } else {
+      // pickup: cab body + open bed
+      add(extrudeSide([[r + 0.1, sill], [r, sill + 0.15], [r, deckY], [cabR, deckY], [cabR, H - 0.05], [cabR + 0.15, H], [cabF + 0.55, H], [cabF, hoodY + 0.08], [f - 0.4, hoodY], [f - 0.05, hoodY - 0.1], [f, hoodY - 0.35], [f, sill + 0.15], [f - 0.1, sill]], W, 0.06, arches), BODY);
+      box(W * 0.84, 0.04, 0.9, GLASS, 0, (H + hoodY) / 2 + 0.05, cabF + 0.3, [Math.atan2(H - hoodY - 0.08, 0.55), 0, 0]);
+      for (const sx of [-1, 1]) box(0.04, 0.42, 1.0, GLASS, sx * (W / 2 + 0.02), H - 0.28, (cabR + cabF + 0.5) / 2);
+      box(W * 0.9, 0.04, (cabR - r) * 0.92, DARK, 0, deckY - 0.25, (cabR + r) / 2); // bed floor
+      roofY = H;
+    }
+    lampY = hoodY - 0.2;
   } else {
-    lowH = T.style === 'sports' ? 0.46 : 0.6;
-    add(W, lowH, L, BODY, 0, cl + lowH / 2, 0);
-    const cabH = H - cl - lowH, cabL = L * (T.style === 'sports' ? 0.4 : T.style === 'hatch' ? 0.55 : 0.47);
-    const cz = T.style === 'hatch' ? -L * 0.12 : -L * 0.06;
-    add(W * 0.86, cabH, cabL, GLASS, 0, cl + lowH + cabH / 2, cz);
-    add(W * 0.83, 0.07, cabL * 0.8, BODY, 0, cl + lowH + cabH + 0.02, cz);
-    roofY = cl + lowH + cabH + 0.06;
-    if (T.police) add(W * 1.004, lowH * 0.7, L * 0.4, DARK, 0, cl + lowH * 0.45, -L * 0.02);
-    if (T.style === 'sports') add(W * 0.9, 0.06, 0.3, DARK, 0, cl + lowH + 0.25, -L / 2 + 0.2);
+    const P = PROFILES[T.style] || PROFILES.sedan;
+    hoodY = P.hood; deckY = P.deck; roofY = H;
+    const cabF = P.cabF * L, cabR = P.cabR * L, roofF = P.roofF * L, roofR = P.roofR * L;
+    add(extrudeSide([[r + 0.12, sill], [r, sill + 0.16], [r, deckY - 0.12], [r + 0.2, deckY], [cabR, deckY + 0.02], [cabF, hoodY + 0.04], [f - P.nose, hoodY], [f - 0.08, hoodY - 0.1], [f, hoodY - 0.32], [f, sill + 0.16], [f - 0.12, sill]], W, 0.08, arches), BODY);
+    const belt = Math.min(hoodY, deckY) - 0.06;
+    add(extrudeSide([[cabR, belt], [cabF, belt], [roofF, roofY - 0.04], [roofR, roofY - 0.04]], W * 0.86, 0.06), GLASS);
+    box(W * 0.8, 0.06, (roofF - roofR) * 0.9, BODY, 0, roofY + 0.01, (roofF + roofR) / 2); // roof panel
+    for (const sx of [-1, 1]) box(0.06, roofY - belt - 0.05, 0.12, BODY, sx * W * 0.43, (roofY + belt) / 2, (roofF + roofR) / 2 + 0.05); // B pillars
+    if (T.police) box(W * 1.01, 0.42, L * 0.36, DARK, 0, sill + 0.35, -L * 0.02);
+    if (T.style === 'sports') { box(W * 0.9, 0.05, 0.32, DARK, 0, deckY + 0.22, r + 0.22); for (const sx of [-1, 1]) box(0.06, 0.2, 0.06, DARK, sx * W * 0.35, deckY + 0.1, r + 0.22); }
+    for (const sx of [-1, 1]) box(0.14, 0.09, 0.2, BODY, sx * (W / 2 + 0.06), belt + 0.12, cabF - 0.12); // mirrors
+    lampY = hoodY - 0.18;
   }
-  add(W * 1.02, 0.22, 0.18, DARK, 0, cl + 0.12, L / 2);
-  add(W * 1.02, 0.22, 0.18, DARK, 0, cl + 0.12, -L / 2);
-  const hy = cl + lowH * 0.72;
-  add(W * 0.38, 0.14, 0.04, DARK, 0, hy - 0.04, L / 2 + 0.02);
-  const lamp = (z) => mergeColored([-1, 1].map((sx) => ({ geo: B(0.42, 0.13, 0.05), color: 0xffffff, pos: [sx * W * 0.33, hy, z] })));
-  const out = { body: mergeColored(parts), head: lamp(L / 2 + 0.01), tail: lamp(-L / 2 - 0.01), roofY, hy };
+  // bumpers, grille, plates, exhaust
+  box(W * 1.0, 0.22, 0.22, DARK, 0, sill + 0.12, f + 0.04);
+  box(W * 1.0, 0.22, 0.22, DARK, 0, sill + 0.12, r - 0.04);
+  box(W * 0.42, 0.16, 0.05, DARK, 0, lampY - 0.04, f + 0.07);
+  box(0.5, 0.12, 0.02, [0.95, 0.95, 0.95], 0, sill + 0.3, f + 0.16);
+  box(0.5, 0.12, 0.02, [0.95, 0.95, 0.95], 0, sill + 0.34, r - 0.16);
+  const exh = new THREE.CylinderGeometry(0.05, 0.05, 0.2, 8); exh.rotateX(Math.PI / 2); add(exh, DARK, [W * 0.28, sill + 0.05, r - 0.12]);
+  const lamp = (z, y) => mergeColored([-1, 1].map((sx) => ({ geo: B(0.42, 0.13, 0.06), color: 0xffffff, pos: [sx * W * 0.33, y, z] })));
+  const out = { body: mergeColored(parts), head: lamp(f + 0.06, lampY), tail: lamp(r - 0.06, (T.style === 'van' ? 1.0 : deckY - 0.16)), roofY, hy: lampY };
   for (const p of parts) p.geo.dispose();
   typeGeo.set(T.name, out);
   return out;
@@ -387,7 +432,7 @@ export function manageTraffic(dt) {
     const d = Math.hypot(v.pos.x - P.x, v.pos.z - P.z);
     if (v.ai instanceof TrafficAI && (v.driver === 'npc' || v.driver === 'cop')) { count++; if (d > 240) v.remove(); }
     else if (v.dead && v.deadT > 20 && d > 60) v.remove();
-    else if (!v.driver && !v.parked && !v.mission && d > 260) v.remove();
+    else if (!v.driver && !v.parked && !v.mission && !v.owned && d > 260) v.remove();
   }
   if (G.vehicles.some((v) => v.removed)) G.vehicles = G.vehicles.filter((v) => !v.removed);
   spawnCooldown -= dt;
@@ -412,4 +457,28 @@ export function spawnTraffic(s) {
   v.vx = Math.sin(s.h) * 9; v.vz = Math.cos(s.h) * 9;
   G.vehicles.push(v);
   return v;
+}
+
+// Parked cars appear in parking spots / driveways near the player and vanish far away.
+let parkT = 0;
+const PARK_TYPES = ['sedan', 'compact', 'muscle', 'sports', 'van', 'sedan', 'compact', 'pickup', 'pickup'];
+export function manageParked(dt) {
+  parkT -= dt; if (parkT > 0) return; parkT = 0.8;
+  const P = G.player.worldPos();
+  for (const s of G.world.parkingSpots) {
+    if (s.v && (s.v.removed || s.v.driver || Math.hypot(s.v.pos.x - s.x, s.v.pos.z - s.z) > 3)) s.v = null;
+    const d = Math.hypot(s.x - P.x, s.z - P.z);
+    if (d < 170) {
+      if (s.rolled) continue;
+      s.rolled = true;
+      if (s.v || Math.random() > (s.police ? 0.9 : 0.55)) continue;
+      if (G.vehicles.some((v) => Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < 5)) continue;
+      const v = new Vehicle(s.police ? 'police' : pick(PARK_TYPES), s.x, s.z, s.h);
+      v.parked = true; v.spot = s; s.v = v; G.vehicles.push(v);
+    } else if (d > 240) {
+      s.rolled = false;
+      if (s.v && !s.v.owned && !s.v.mission && !s.v.driver) { s.v.remove(); s.v = null; }
+    }
+  }
+  if (G.vehicles.some((v) => v.removed)) G.vehicles = G.vehicles.filter((v) => !v.removed);
 }

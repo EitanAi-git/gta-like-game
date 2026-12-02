@@ -3,7 +3,8 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff; font-family: var(--ui); user-select: none; }
 #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .hidden { display: none !important; }
-.overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(0,0,0,0.35), rgba(0,0,0,0.8)); z-index: 20; padding: 16px; overflow: auto; }
+.overlay { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; background: radial-gradient(ellipse at center, rgba(0,0,0,0.35), rgba(0,0,0,0.8)); z-index: 20; padding: 16px; overflow: auto; }
+.overlay > .panel { margin: auto; }
 .panel { background: var(--panel); border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 26px 30px; max-width: 460px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
 .panel.wide { max-width: 860px; }
 .logo { font-family: var(--font); font-size: 64px; letter-spacing: 3px; line-height: 0.95; text-shadow: 3px 3px 0 #000; }
@@ -95,3 +96,7 @@ select { background: #1b1e24; color: #fff; border: 1px solid #444; padding: 4px;
 .shopRow button { font-family: var(--font); font-size: 20px; padding: 4px 14px; background: var(--green); border: none; border-radius: 3px; cursor: pointer; min-width: 90px; }
 .shopRow button:disabled { background: #444; color: #888; cursor: default; }
 #shopClose { margin-top: 16px; width: 100%; }
+
+#career { font-family: var(--ui); font-weight: 700; font-size: 15px; letter-spacing: 1px; text-shadow: 1px 1px 2px #000; margin-top: 2px; }
+#shopSub { color: #aab; margin: 2px 0 6px; font-size: 15px; }
+#shop .panel { max-height: 90vh; overflow: auto; }

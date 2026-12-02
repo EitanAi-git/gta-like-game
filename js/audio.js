@@ -75,7 +75,11 @@ export class GameAudio {
   click() { this.tone({ freq: 2000, dur: 0.03, gain: 0.1, type: 'square' }); }
   door() { this.burst({ dur: 0.18, freq: 400, type: 'lowpass', gain: 0.4 }); }
   drill() { if (!this.throttleOk('drill', 110)) return; this.tone({ freq: 180 + Math.random() * 30, dur: 0.12, type: 'sawtooth', gain: 0.08 }); }
-  spray() { this.burst({ dur: 1.2, freq: 5000, type: 'highpass', gain: 0.3 }); }
+  spray(g = 0.3) { this.burst({ dur: g < 0.3 ? 0.45 : 1.2, freq: 5000, type: 'highpass', gain: g }); }
+  cough(pos) { if (!this.throttleOk('cough', 300)) return; this.burst({ dur: 0.18, freq: 600, q: 2, gain: 0.35, pos }); this.burst({ dur: 0.15, freq: 500, q: 2, gain: 0.25, pos, attack: 0.05 }); }
+  taser() { for (let i = 0; i < 4; i++) this.tone({ freq: 2400 + Math.random() * 800, dur: 0.06, type: 'square', gain: 0.06, delay: i * 0.05 }); this.burst({ dur: 0.3, freq: 4000, gain: 0.15 }); }
+  cuffs() { this.tone({ freq: 3200, dur: 0.05, type: 'square', gain: 0.08 }); this.tone({ freq: 2600, dur: 0.05, type: 'square', gain: 0.08, delay: 0.08 }); }
+  rocket() { this.burst({ dur: 0.9, freq: 800, type: 'lowpass', gain: 0.9, rate: 0.6 }); this.tone({ freq: 200, freq2: 80, dur: 0.5, gain: 0.3, type: 'sawtooth' }); }
   checkpoint() { this.tone({ freq: 1200, dur: 0.15, gain: 0.2 }); this.tone({ freq: 1800, dur: 0.2, gain: 0.2, delay: 0.1 }); }
   starUp() { if (!this.throttleOk('star', 400)) return; this.tone({ freq: 660, dur: 0.15, gain: 0.15, type: 'square' }); this.tone({ freq: 440, dur: 0.25, gain: 0.15, type: 'square', delay: 0.12 }); }
   missionStart() { [392, 523, 659].forEach((f, i) => this.tone({ freq: f, dur: 0.3, gain: 0.15, delay: i * 0.12, type: 'triangle' })); }
