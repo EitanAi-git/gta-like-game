@@ -252,9 +252,9 @@ export class Careers {
           if (keyPressed('KeyE')) this.arrest(best);
         } else if (!cop && (best.kind === 'civ' || best.kind === 'crim') && best.money > 0) {
           G.prompt = 'Press E to rob';
-          if (keyPressed('KeyE')) { P.addMoney(best.money); G.hud.notify(`Robbed ${fmtMoney(best.money)}`, '#7dff8a'); best.money = 0; G.audio && G.audio.cash(); G.wanted.crime('assault', best.pos); }
+          if (keyPressed('KeyE')) { P.addMoney(best.money); G.hud.notify(`Robbed ${fmtMoney(best.money)}`, '#7dff8a'); best.money = 0; G.audio && G.audio.cash(); G.wanted.crime('mug', best.pos, best); }
         }
-      }
+      } else if (!(C.faction === 'police' && C.onDuty)) this.mugPrompt();
     }
     // taxi shift
     if (P.vehicle && P.vehicle.type === 'taxi' && !G.missions.active && !G.prompt) {
@@ -269,6 +269,31 @@ export class Careers {
       if (this.calloutT <= 0 && !G.missions.active && G.wanted.stars === 0) { this.calloutT = rand(40, 70); G.missions.startJob(pick(CALLOUTS)); }
     }
     this.lastHour = Math.floor(G.tod);
+  }
+  // Walk up to someone and press E to mug them. A gun makes it far more likely to work.
+  mugPrompt() {
+    const P = G.player;
+    let best = null, bd = 1.9;
+    for (const p of G.peds) {
+      if (p.kind !== 'civ' || p.dead || p.removed || p.mission || p.money <= 0) continue;
+      if (!['walk', 'idle', 'flee'].includes(p.state)) continue;
+      const d = p.pos.distanceTo(P.pos); if (d < bd) { bd = d; best = p; }
+    }
+    if (!best) return;
+    // don't steal the E key from shop / mission / robbery markers
+    for (const m of G.markers) if (m.visible && !m.follow && Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z) < m.radius + 1.5) return;
+    G.prompt = 'Press E to mug';
+    if (!keyPressed('KeyE')) return;
+    const w = WEAPONS[P.cur], armed = !w.melee && !w.spray && !w.taser;
+    const chance = armed ? 0.92 : P.cur === 'fists' ? 0.6 : 0.8;
+    P.h = Math.atan2(best.pos.x - P.pos.x, best.pos.z - P.pos.z);
+    if (best.tough && !armed && Math.random() < 0.7) { best.state = 'fight'; best.aggro = true; G.hud.notify('They fight back!', '#ff7070'); }
+    else if (Math.random() < chance) {
+      best.surrender(2.5);
+      const cash = best.money; P.addMoney(cash); best.money = 0;
+      G.hud.notify(`Mugged ${fmtMoney(cash)}${cash >= 300 ? ' — a rich one!' : ''}`, '#7dff8a'); G.audio && G.audio.cash();
+    } else { best.flee(P.pos); G.hud.notify('They got away!', '#ffb070'); G.audio && G.audio.scream(best.pos); }
+    G.wanted.crime('mug', best.pos, best);
   }
   arrest(p) {
     p.arrested = true; p.remove();

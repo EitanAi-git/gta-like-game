@@ -52,6 +52,11 @@ Then open <http://localhost:8000>. three.js is bundled in `lib/`, so the game wo
 
 ### Crime
 - Rob 24/7 Marts and bank vaults, or mug people (aim a gun at them, or pepper-spray them, then press **E**).
+- **Mugging**: walk up to anyone and press **E**. With a gun it almost always works; bare-handed they may run or fight back. Wallets hold $20–$180, and now and then someone rich carries $300–$900.
+- **Witnesses take time to call the cops**:
+  - **Immediate:** murder, running someone over, attacking police and bank jobs, or any crime a cop sees.
+  - **2–5 seconds**, while a witness phones it in: store robbery 2 s, carjacking and assault 3 s, mugging and gunshots 4 s, threatening 5 s. If the witness doesn't survive the call, nothing is reported.
+  - A victim with no other witnesses only sometimes calls it in, and more slowly.
 - **Wanted level (1–5 stars)**: cops arrest and tase at 1 star and shoot at 2+, then come SWAT vans and a helicopter with a searchlight.
 - Lose the cops by leaving the search circle or using Paint & Spray.
 
@@ -106,6 +111,7 @@ Graphics default to Low for speed. Play in landscape.
 | R | Reload |
 | E | Interact (missions, shops, jobs, rob, arrest) |
 | Right mouse at people | Make them put their hands up |
+| E next to people | Mug them |
 | G | Police siren (in a police car) |
 | H | Horn |
 | V | Camera distance |

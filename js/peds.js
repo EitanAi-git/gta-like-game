@@ -53,7 +53,7 @@ export class Ped {
     this.acc = ACC[kind];
     this.state = 'idle'; this.stateT = 0; this.dead = false; this.removed = false;
     this.speed = 0; this.vel = new THREE.Vector3(); this.spin = 0;
-    this.money = kind === 'civ' ? randInt(5, 70) : kind === 'gang' || kind === 'crim' ? randInt(20, 150) : 0;
+    this.money = kind === 'civ' ? (Math.random() < 0.06 ? randInt(300, 900) : randInt(20, 180)) : kind === 'gang' || kind === 'crim' ? randInt(20, 150) : 0;
     this.tough = kind === 'civ' && Math.random() < 0.15;
     this.fireT = rand(0.6, 1.6); this.burst = 0; this.punchT = 0; this.thinkT = Math.random() * 0.4;
     this.target = null;
@@ -113,9 +113,9 @@ export class Ped {
     if (kind === 'taser') this.char.setDead(true); else this.char.pose('cover');
     G.audio && G.audio.cough(this.pos);
   }
-  crimeFromPlayer(killed) {
+  crimeFromPlayer(killed, opts = {}) {
     const C = G.career, cop = C && C.faction === 'police' && C.onDuty;
-    if (this.kind === 'civ') crime(killed ? 'killCiv' : 'assault', this.pos);
+    if (this.kind === 'civ') crime(killed ? 'killCiv' : opts.vehicle ? 'runOver' : 'assault', this.pos, this);
     else if (this.isCop) crime(killed ? 'killCop' : 'hitCop', this.pos);
     else if (killed && !this.aggro && !this.mission && !(cop && (this.kind === 'crim' || this.kind === 'gang'))) crime('killCiv', this.pos);
     if (this.kind !== 'civ') this.aggro = true;
@@ -125,7 +125,7 @@ export class Ped {
     this.health -= dmg;
     const killed = this.health <= 0;
     if (src === 'player') {
-      this.crimeFromPlayer(killed);
+      this.crimeFromPlayer(killed, opts);
       if (killed) { G.stats.kills++; G.onPedKilled && G.onPedKilled(this); }
     } else if (src === 'npc' && opts.from && !this.dead && this.kind !== 'civ' && !this.target) this.state = 'combat';
     if (opts.fling) {
@@ -403,7 +403,7 @@ export function updatePeds(dt) {
       if (sp > 4.5) {
         const src = v.driver === 'player' ? 'player' : 'npc';
         const fl = new THREE.Vector3(v.vx * 0.9 + (Math.random() - 0.5) * 3, 3 + sp * 0.22, v.vz * 0.9 + (Math.random() - 0.5) * 3);
-        p.takeDamage(sp * sp * 0.6, src, null, { fling: fl });
+        p.takeDamage(sp * sp * 0.6, src, null, { fling: fl, vehicle: true });
         v.vx *= 0.94; v.vz *= 0.94;
         G.audio && G.audio.thud(p.pos);
         G.particles.blood(p.pos.clone().setY(p.pos.y + 1), 10);
