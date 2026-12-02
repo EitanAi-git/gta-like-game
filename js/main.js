@@ -1,6 +1,6 @@
 // Entry point: renderer setup, menus, save/load, death/arrest handling and the main loop.
 import * as THREE from 'three';
-import { G } from './state.js';
+import { G, justOpened, markOpened } from './state.js';
 import { initInput, endFrame, keyPressed, requestLock, releaseLock, mouse } from './input.js';
 import { buildWorld, randomLaneSpot, groundHeight, updateWorld } from './world.js';
 import { Sky } from './sky.js';
@@ -149,18 +149,20 @@ $('btnNew').onclick = () => { try { localStorage.removeItem(SAVE_KEY); } catch (
 let resumedAt = 0;
 function setPaused(p) {
   if (!G.started) return;
+  if (p && !G.paused) markOpened();
   if (!p) resumedAt = performance.now();
   G.paused = p;
   pause.classList.toggle('hidden', !p);
   if (p) { releaseLock(); writeSave(); } else { requestLock(); }
 }
 G.onUnlock = () => { if (!G.mapOpen) setPaused(true); };
-$('btnResume').onclick = () => setPaused(false);
-$('btnSave').onclick = () => { writeSave(); G.hud.notify('Game saved', '#9fd0ff'); $('btnSave').textContent = 'SAVED ✓'; setTimeout(() => ($('btnSave').textContent = 'SAVE GAME'), 1200); };
-$('btnQuit').onclick = () => { writeSave(); location.reload(); };
-document.getElementById('mapClose').onclick = () => toggleMap(false);
-document.getElementById('mapClear').onclick = () => { G.waypoint = null; G.hud.drawBigMap(); };
+$('btnResume').onclick = () => { if (!justOpened()) setPaused(false); };
+$('btnSave').onclick = () => { if (justOpened()) return; writeSave(); G.hud.notify('Game saved', '#9fd0ff'); $('btnSave').textContent = 'SAVED ✓'; setTimeout(() => ($('btnSave').textContent = 'SAVE GAME'), 1200); };
+$('btnQuit').onclick = () => { if (justOpened()) return; writeSave(); location.reload(); };
+document.getElementById('mapClose').onclick = () => { if (!justOpened()) toggleMap(false); };
+document.getElementById('mapClear').onclick = () => { if (justOpened()) return; G.waypoint = null; G.hud.drawBigMap(); };
 function toggleMap(on) {
+  if (on) markOpened();
   G.mapOpen = on; G.paused = on; G.uiOpen = on;
   G.hud.openMap(on);
   if (on) releaseLock(); else requestLock();
