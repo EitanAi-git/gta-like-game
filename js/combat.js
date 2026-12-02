@@ -5,12 +5,18 @@ import { rayBuildings, lineOfSight } from './world.js';
 import { clamp } from './util.js';
 
 export const WEAPONS = {
-  fists: { name: 'FISTS', melee: true, dmg: 20, rate: 0.42 },
+  fists: { name: 'FISTS', melee: true, dmg: 15, rate: 0.42, reach: 1.7 },
+  bat: { name: 'BASEBALL BAT', melee: true, dmg: 36, rate: 0.6, reach: 2.2, swing: true, knock: 0.45, price: 150 },
+  knife: { name: 'KNIFE', melee: true, dmg: 48, rate: 0.45, reach: 1.8, price: 250 },
+  spray: { name: 'PEPPER SPRAY', spray: true, rate: 0.08, range: 6.5, noReload: true, price: 120, ammoPrice: 40, ammoPack: 100, startAmmo: 100 },
+  taser: { name: 'TASER', taser: true, rate: 1.4, range: 15, infinite: true },
   pistol: { name: 'PISTOL', dmg: 30, rate: 0.2, mag: 12, spread: 0.006, range: 160, recoil: 0.012, price: 400, ammoPrice: 60, ammoPack: 36 },
   smg: { name: 'SMG', dmg: 17, rate: 0.075, mag: 30, spread: 0.02, range: 120, auto: true, recoil: 0.006, twoHand: true, price: 1500, ammoPrice: 120, ammoPack: 90 },
   shotgun: { name: 'SHOTGUN', dmg: 15, pellets: 8, rate: 0.85, mag: 6, spread: 0.055, range: 60, recoil: 0.05, twoHand: true, price: 2500, ammoPrice: 100, ammoPack: 16 },
+  rifle: { name: 'ASSAULT RIFLE', dmg: 27, rate: 0.1, mag: 30, spread: 0.011, range: 220, auto: true, recoil: 0.008, twoHand: true, price: 5000, ammoPrice: 180, ammoPack: 90 },
+  rpg: { name: 'ROCKET LAUNCHER', rocket: true, rate: 1.6, mag: 1, range: 300, recoil: 0.06, twoHand: true, price: 15000, ammoPrice: 600, ammoPack: 3 },
 };
-export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun'];
+export const WEAPON_ORDER = ['fists', 'bat', 'knife', 'spray', 'taser', 'pistol', 'smg', 'shotgun', 'rifle', 'rpg'];
 
 export function crime(type, pos) { if (G.wanted) G.wanted.crime(type, pos); }
 
@@ -40,6 +46,7 @@ export function muzzleFlash(p) {
   flashLight.position.copy(p); flashLight.intensity = 30;
 }
 export function updateCombat(dt) {
+  updateRockets(dt);
   for (const tr of tracers) if (tr.t > 0) { tr.t -= dt; tr.l.material.opacity = Math.max(0, tr.t / 0.07) * 0.9; if (tr.t <= 0) tr.l.visible = false; }
   if (flashLight.intensity > 0) flashLight.intensity = Math.max(0, flashLight.intensity - dt * 400);
 }
@@ -111,8 +118,11 @@ export function applyHit(hit, dmg, dir, src) {
     hit.obj.takeDamage(dmg * (hit.head ? 2.6 : 1), src, dir, { head: hit.head });
     G.particles.blood(hit.point, 6);
   } else if (hit.type === 'vehicle') {
-    hit.obj.damage(dmg * 1.1, src);
+    const v = hit.obj, l = v.toLocal(hit.point.x, hit.point.z);
+    const fuel = l.lz < -v.T.len * 0.25 && hit.point.y < v.pos.y + 0.9 ? 1.8 : 1; // shots to the fuel tank
+    v.damage(dmg * 3 * fuel, src);
     G.particles.sparks(hit.point, 5);
+    if (v.driver === 'npc' && v.ai && v.ai.onHit) v.ai.onHit('player');
   } else if (hit.type === 'heli') {
     hit.obj.damage(dmg, src);
     G.particles.sparks(hit.point, 6);
@@ -142,6 +152,70 @@ export function npcShoot(from, acc, dmg, weapon = 'pistol') {
   tracer(from, _m, 0xffd27a);
   G.particles.flash(from);
   G.audio && G.audio.gun(weapon, from);
+}
+
+// NPC shooting at another NPC
+export function npcShootPed(from, target, acc, dmg, weapon = 'pistol', src = 'npc') {
+  _t.copy(target.pos); _t.y += 1.2;
+  const dist = from.distanceTo(_t);
+  const chance = acc * clamp(1.25 - dist / 45, 0.1, 1) * (target.speed > 3 ? 0.6 : 1);
+  _m.copy(_t);
+  if (Math.random() < chance) { target.takeDamage(dmg * 1.5, src, null, { from }); G.particles.blood(_t, 4); }
+  else { _m.x += (Math.random() - 0.5) * 3; _m.y += (Math.random() - 0.3) * 1.5; _m.z += (Math.random() - 0.5) * 3; }
+  tracer(from, _m, 0xffd27a);
+  G.particles.flash(from);
+  G.audio && G.audio.gun(weapon, from);
+}
+
+// ----- rockets -----
+const rockets = [];
+const rocketGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.6, 8); rocketGeo.rotateX(Math.PI / 2);
+const rocketMat = new THREE.MeshBasicMaterial({ color: 0x556b2f });
+export function fireRocket(from, dir, src, ignoreVehicle = null) {
+  const m = new THREE.Mesh(rocketGeo, rocketMat);
+  m.position.copy(from); m.lookAt(from.clone().add(dir));
+  G.scene.add(m);
+  rockets.push({ m, pos: from.clone(), dir: dir.clone(), t: 0, src, ignoreVehicle });
+}
+function updateRockets(dt) {
+  for (const r of rockets) {
+    const step = 60 * dt;
+    const hit = raycast(r.pos, r.dir, step, { ignoreVehicle: r.ignoreVehicle });
+    r.t += dt;
+    if ((hit.type && hit.t <= step) || r.t > 5) {
+      const at = hit.type ? hit.point.clone().addScaledVector(r.dir, -0.3) : r.pos.clone();
+      explosion(at, 9, r.src);
+      G.scene.remove(r.m); r.dead = true; continue;
+    }
+    r.pos.addScaledVector(r.dir, step); r.m.position.copy(r.pos);
+    G.particles.fire(r.pos, 0.4); if (Math.random() < 0.7) G.particles.smoke(r.pos, false, 0.5);
+  }
+  for (let i = rockets.length - 1; i >= 0; i--) if (rockets[i].dead) rockets.splice(i, 1);
+}
+
+// ----- pepper spray & taser -----
+const SPRAY_COL = new THREE.Color(0xff8a2a);
+export function sprayCone(origin, dir, range, src) {
+  for (let k = 0; k < 3; k++) {
+    const sp = 6 + Math.random() * 4;
+    G.particles.normal.spawn({ x: origin.x, y: origin.y, z: origin.z, vx: dir.x * sp + (Math.random() - 0.5) * 1.5, vy: dir.y * sp + (Math.random() - 0.5) * 1.5, vz: dir.z * sp + (Math.random() - 0.5) * 1.5,
+      life: 0.6, size: 0.15, size1: 0.9, alpha: 0.45, color: SPRAY_COL, drag: 2.5 });
+  }
+  for (const p of G.peds) {
+    if (p.dead || p.removed) continue;
+    const dx = p.pos.x - origin.x, dy = p.pos.y + 1.5 - origin.y, dz = p.pos.z - origin.z, d = Math.hypot(dx, dy, dz);
+    if (d > range || d < 0.01) continue;
+    if ((dx * dir.x + dy * dir.y + dz * dir.z) / d < 0.86) continue;
+    if (!lineOfSight(origin.x, origin.y, origin.z, p.pos.x, p.pos.y + 1.5, p.pos.z)) continue;
+    p.stun('pepper', 7, src);
+  }
+}
+export function taserShot(origin, dir, range, src, muzzle) {
+  const hit = raycast(origin, dir, range, { minT: G.cam.dist * 0.85 });
+  tracer(muzzle, hit.point, 0x6fd0ff);
+  G.particles.sparks(hit.point, 6, new THREE.Color(0x8fdcff));
+  G.audio && G.audio.taser();
+  if (hit.type === 'ped') hit.obj.stun('taser', 6, src);
 }
 
 // ----- explosions -----

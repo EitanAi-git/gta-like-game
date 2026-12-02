@@ -32,6 +32,8 @@ const STYLES = {
   modern:   { wall: '#e4e2dc', win: ['#1f2c38', '#3f5a70'], ix: 0, iy: 18, frame: null, ribbon: true },
   stucco:   { wall: '#d4bf98', win: ['#2b3440', '#46576a'], ix: 15, iy: 13, frame: '#f1e8d6' },
   teal:     { wall: '#5f8f8b', win: ['#1d2a33', '#36505f'], ix: 14, iy: 12, frame: '#cfe0dc' },
+  house:    { wall: '#e8e2d6', win: ['#2b3440', '#5a7088'], ix: 17, iy: 15, frame: '#ffffff', siding: true, shutters: true },
+  warehouse:{ wall: '#8f969c', win: ['#2b3440', '#4a5a6a'], ix: 8, iy: 22, frame: null, corrugated: true, sparse: true },
 };
 export const FACADE_STYLES = Object.keys(STYLES);
 
@@ -48,11 +50,19 @@ export function facadeTextures(style, seed = 1) {
       for (let xx = (yy / 6) % 2 ? 0 : 7; xx < 512; xx += 14) { x.beginPath(); x.moveTo(xx, yy); x.lineTo(xx, yy + 6); x.stroke(); }
     }
   }
+  if (s.siding) {
+    x.fillStyle = 'rgba(0,0,0,0.12)';
+    for (let yy = 0; yy < 512; yy += 8) x.fillRect(0, yy, 512, 2);
+  }
+  if (s.corrugated) {
+    for (let xx = 0; xx < 512; xx += 8) { x.fillStyle = 'rgba(255,255,255,0.12)'; x.fillRect(xx, 0, 3, 512); x.fillStyle = 'rgba(0,0,0,0.15)'; x.fillRect(xx + 4, 0, 3, 512); }
+  }
   noise(x, 512, 512, 18, rng);
   ex.fillStyle = '#000'; ex.fillRect(0, 0, 512, 512);
   const lit = ['#ffd9a0', '#ffe8c0', '#fff4dc', '#cfe2ff', '#ffc27a'];
   for (let cy = 0; cy < 8; cy++) {
     for (let cx = 0; cx < 8; cx++) {
+      if (s.sparse && cy % 3 !== 0) continue;
       const x0 = cx * 64 + s.ix, y0 = cy * 64 + s.iy;
       const w = 64 - s.ix * 2, h = 64 - s.iy * 2;
       if (s.frame) { x.fillStyle = s.frame; x.fillRect(x0 - 3, y0 - 3, w + 6, h + 6); }
@@ -65,6 +75,7 @@ export function facadeTextures(style, seed = 1) {
       x.globalAlpha = 1;
       if (s.ribbon) { x.fillStyle = 'rgba(200,200,200,0.5)'; x.fillRect(x0 + w - 2, y0, 2, h); }
       if (s.frame && !s.ribbon) { x.fillStyle = s.frame; x.fillRect(x0 + w / 2 - 1, y0, 2, h); }
+      if (s.shutters) { x.fillStyle = '#3f5a4a'; x.fillRect(x0 - 11, y0 - 2, 7, h + 4); x.fillRect(x0 + w + 4, y0 - 2, 7, h + 4); }
       // lit windows for night
       if (rng() < 0.42) {
         ex.fillStyle = lit[Math.floor(rng() * lit.length)];

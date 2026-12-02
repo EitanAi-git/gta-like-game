@@ -15,10 +15,10 @@ export class HUD {
       progress: $('progress'), progressFill: $('progressFill'), progressLabel: $('progressLabel'),
       speedo: $('speedo'), speed: $('speed'), carName: $('carName'), crosshair: $('crosshair'),
       big: $('bigMsg'), bigTitle: $('bigTitle'), bigSub: $('bigSub'), flash: $('damageFlash'), fps: $('fps'),
-      bigMap: $('bigMap'), shop: $('shop'), shopItems: $('shopItems'), reload: $('reloadTxt'),
+      bigMap: $('bigMap'), shop: $('shop'), shopItems: $('shopItems'), reload: $('reloadTxt'), career: $('career'),
     };
     this.mm = $('minimap').getContext('2d');
-    this.map = renderMapImage(1024);
+    this.map = renderMapImage(2048);
     this.moneyShown = 0; this.bigT = 0; this.flashA = 0; this.gpsT = 0; this.route = null;
     this.starEls = [];
     for (let i = 0; i < 5; i++) { const s = document.createElement('span'); s.textContent = '★'; this.el.stars.appendChild(s); this.starEls.push(s); }
@@ -31,7 +31,7 @@ export class HUD {
       this.gpsT = 0; this.drawBigMap();
     });
     bm.addEventListener('contextmenu', (e) => e.preventDefault());
-    $('shopClose').addEventListener('click', () => this.closeShop());
+    $('shopClose').addEventListener('click', () => this.closeMenu());
   }
   show(v) { this.el.hud.classList.toggle('hidden', !v); }
   objective(t) { this.el.objective.textContent = t || ''; this.el.objective.style.display = t ? 'block' : 'none'; }
@@ -51,30 +51,33 @@ export class HUD {
   showCarName(n) { this.el.carName.textContent = n; this.el.carName.classList.remove('fade'); void this.el.carName.offsetWidth; this.el.carName.classList.add('fade'); }
   damageFlash(k) { this.flashA = Math.min(0.7, this.flashA + k * 0.6); }
 
-  openShop() {
+  // Generic shop / interaction menu. build() returns { title, subtitle, color, items:[{label, desc, price, action, disabled, button}] }
+  openMenu(build) {
+    this.menuBuild = build;
     G.uiOpen = true; releaseLock();
     this.el.shop.classList.remove('hidden');
-    this.renderShop();
+    this.renderMenu();
   }
-  closeShop() { G.uiOpen = false; this.el.shop.classList.add('hidden'); requestLock(); }
-  renderShop() {
-    const P = G.player, box = this.el.shopItems; box.innerHTML = '';
+  closeMenu() { if (!this.menuBuild) return; this.menuBuild = null; G.uiOpen = false; this.el.shop.classList.add('hidden'); requestLock(); }
+  closeShop() { this.closeMenu(); }
+  renderMenu() {
+    if (!this.menuBuild) return;
+    const P = G.player, box = this.el.shopItems, m = this.menuBuild();
+    $('shopTitle').textContent = m.title; $('shopTitle').style.color = m.color || '#ff5a1f';
+    $('shopSub').textContent = m.subtitle || '';
     $('shopCash').textContent = fmtMoney(P.money);
-    const items = [];
-    for (const id of ['pistol', 'smg', 'shotgun']) {
-      const w = WEAPONS[id], inv = P.inv[id];
-      if (!inv.owned) items.push({ label: w.name, desc: `Includes ${w.mag * 2} rounds`, price: w.price, buy: () => { inv.owned = true; inv.clip = w.mag; inv.ammo = w.mag; P.cur = id; } });
-      else items.push({ label: `${w.name} AMMO`, desc: `+${w.ammoPack} rounds (have ${inv.clip + inv.ammo})`, price: w.ammoPrice, buy: () => { inv.ammo += w.ammoPack; } });
-    }
-    items.push({ label: 'BODY ARMOR', desc: 'Absorbs damage', price: 300, buy: () => { P.armor = 100; }, disabled: P.armor >= 100 });
-    items.push({ label: 'FIRST AID', desc: 'Full health', price: 150, buy: () => { P.health = 100; }, disabled: P.health >= 100 });
-    for (const it of items) {
+    box.innerHTML = '';
+    for (const it of m.items) {
       const row = document.createElement('div'); row.className = 'shopRow';
-      const can = P.money >= it.price && !it.disabled;
-      row.innerHTML = `<div><b>${it.label}</b><small>${it.desc}</small></div><button ${can ? '' : 'disabled'}>${fmtMoney(it.price)}</button>`;
+      const price = it.price ?? null, can = !it.disabled && (price === null || P.money >= price);
+      const btn = it.button || (price === null ? 'SELECT' : price === 0 ? 'FREE' : fmtMoney(price));
+      row.innerHTML = `<div><b></b><small></small></div><button ${can ? '' : 'disabled'}>${btn}</button>`;
+      row.querySelector('b').textContent = it.label; row.querySelector('small').textContent = it.desc || '';
       row.querySelector('button').addEventListener('click', () => {
-        if (P.money < it.price) return;
-        P.addMoney(-it.price); it.buy(); G.audio && G.audio.cash(); this.renderShop();
+        if (!this.menuBuild || it.disabled) return;
+        if (price) { if (P.money < price) return; P.addMoney(-price); G.audio && G.audio.cash(); }
+        it.action && it.action();
+        this.renderMenu();
       });
       box.appendChild(row);
     }
@@ -95,6 +98,7 @@ export class HUD {
     const on = !blink || Math.sin(G.time * 12) > -0.2;
     this.starEls.forEach((s, i) => { s.className = i < W.stars ? (on ? 'on' : 'on dim') : ''; });
     el.stars.classList.toggle('visible', W.stars > 0);
+    if (G.careers) { el.career.textContent = G.careers.label(); el.career.style.color = G.careers.labelColor(); }
     // bars
     el.hp.style.width = clamp(P.health, 0, 100) + '%';
     el.hp.classList.toggle('low', P.health < 30);
@@ -103,7 +107,7 @@ export class HUD {
     // weapon
     const w = WEAPONS[P.cur], inv = P.inv[P.cur];
     el.weapon.textContent = w.name;
-    el.ammo.textContent = w.melee ? '' : `${inv.clip} / ${inv.ammo}`;
+    el.ammo.textContent = w.melee ? '' : w.infinite ? '∞' : w.noReload ? `${inv.ammo}%` : `${inv.clip} / ${inv.ammo}`;
     el.reload.style.display = P.reloadT > 0 ? 'block' : 'none';
     // clock
     const h = Math.floor(G.tod), m = Math.floor((G.tod - h) * 60);
@@ -150,9 +154,9 @@ export class HUD {
     if (G.heli && !G.heli.dead) out.push({ x: G.heli.pos.x, z: G.heli.pos.z, color: flash ? '#ff3030' : '#3060ff', dot: 5 });
     if (G.waypoint) out.push({ x: G.waypoint.x, z: G.waypoint.z, color: '#d040ff', icon: 'W', edge: true });
     const poi = G.world.poi;
-    out.push({ x: poi.hospital.x, z: poi.hospital.z, color: '#ff5050', icon: '+' });
-    out.push({ x: poi.police.x, z: poi.police.z, color: '#5080ff', icon: 'P' });
+    for (const h of poi.hospitals) out.push({ x: h.pos.x, z: h.pos.z, color: '#ff5050', icon: '+' });
     out.push({ x: poi.garage.x, z: poi.garage.z, color: '#cccccc', icon: 'L' });
+    for (const v of G.vehicles) if (v.owned && v.driver !== 'player' && !v.dead) out.push({ x: v.pos.x, z: v.pos.z, color: '#7fd3ff', dot: 3.5 });
     return out;
   }
 
@@ -233,9 +237,10 @@ export class HUD {
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, 7); ctx.lineTo(-3, 0); ctx.lineTo(-7, -7); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
     // legend
-    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(8, 8, 190, 118);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(8, 8, 200, 254);
     ctx.font = '12px Arial'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    [['#ffd23f', 'M', 'Mission'], ['#ff4040', '$', 'Store robbery'], ['#ff4040', 'B', 'Bank vault'], ['#40ff80', 'G', 'Gun shop'], ['#40c0ff', 'S', 'Paint & Spray'], ['#ff5050', '+', 'Hospital']].forEach(([c2, ic, t], i) => {
+    [['#ffd23f', 'M', 'Mission'], ['#ff4040', '$', 'Store robbery'], ['#ff4040', 'B', 'Bank vault'], ['#40ff80', 'G', 'Gun shop'], ['#40ff80', 'T', 'Tools & Sports'], ['#40c0ff', 'S', 'Paint & Spray'],
+      ['#ff5050', '+', 'Hospital'], ['#4f8cff', 'P', 'Police (join)'], ['#3ccf6a', 'X', 'Gang hangout'], ['#7fd3ff', 'D', 'Car dealer'], ['#ff7ac8', 'C', 'Clothes'], ['#ffa040', 'F', 'Food & delivery'], ['#7dff8a', 'H', 'Property / home'], ['#cccccc', 'L', 'Lockup']].forEach(([c2, ic, t], i) => {
       const y = 22 + i * 17; ctx.fillStyle = c2; ctx.beginPath(); ctx.arc(22, y, 6, 0, 7); ctx.fill();
       ctx.fillStyle = '#111'; ctx.textAlign = 'center'; ctx.fillText(ic, 22, y + 0.5); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(t, 36, y);
     });

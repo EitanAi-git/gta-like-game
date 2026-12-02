@@ -36,6 +36,7 @@ export class Marker {
   }
   setVisible(v) { this.visible = v; this.g.visible = v; }
   update() {
+    if (this.visible) this.g.visible = this.follow || this.icon === '!' || G.camera.position.distanceTo(this.pos) < 260;
     if (this.follow) {
       const p = this.follow.pos; this.pos.set(p.x, p.y, p.z);
       this.g.position.set(p.x, p.y + (this.follow.T ? this.follow.T.hgt + 0.5 : 2.1), p.z);
@@ -104,12 +105,12 @@ const MISSIONS = [
     title: 'Loose Ends', reward: 6000,
     intro: "Marco 'The Snake' Ruiz has been talking to the cops. He's in East Park with bodyguards. Take him out.",
     start(m) {
-      const b = blockRect(7, 5);
-      this.marco = spawnPed('target', b.cx, b.cz, { mission: true });
+      const b = G.world.poi.parkMarco;
+      this.marco = spawnPed('target', b.x, b.z, { mission: true });
       this.crew = [];
       for (let k = 0; k < 4; k++) {
         const a = (k / 4) * Math.PI * 2;
-        const g = spawnPed('gang', b.cx + Math.cos(a) * 4, b.cz + Math.sin(a) * 4, { mission: true, weapon: k === 0 ? 'smg' : 'pistol' });
+        const g = spawnPed('gang', b.x + Math.cos(a) * 4, b.z + Math.sin(a) * 4, { mission: true, weapon: k === 0 ? 'smg' : 'pistol' });
         g.state = 'idle'; this.crew.push(g);
       }
       this.marco.state = 'idle';
@@ -239,17 +240,13 @@ export class Missions {
     this.activities = [];
     poi.stores.forEach((s) => this.activities.push({ kind: 'store', pos: s.pos, marker: new Marker(s.pos, 0xff4040, { icon: '$', radius: 1 }), cd: 0 }));
     poi.banks.forEach((b, i) => this.activities.push({ kind: 'bank', pos: b.pos, bank: b, idx: i, marker: new Marker(b.pos, 0xff4040, { icon: 'B', radius: 1.2 }), cd: 0, prog: 0 }));
-    this.activities.push({ kind: 'gunshop', pos: poi.gunshop, marker: new Marker(poi.gunshop, 0x40ff80, { icon: 'G', radius: 1 }) });
-    this.activities.push({ kind: 'spray', pos: poi.spray, marker: new Marker(poi.spray, 0x40c0ff, { icon: 'S', radius: 3, height: 3 }) });
+    poi.sprays.forEach((p) => this.activities.push({ kind: 'spray', pos: p, marker: new Marker(p, 0x40c0ff, { icon: 'S', radius: 3, height: 3 }) }));
     // pickups around the city
-    spawnPickup('health', poi.hospital.x + 3, poi.hospital.z, 0, { respawn: 60 });
-    spawnPickup('armor', poi.police.x - 3, poi.police.z, 0, { respawn: 90 });
-    spawnPickup('health', blockRect(2, 4).cx, blockRect(2, 4).cz + 10, 0, { respawn: 60 });
-    spawnPickup('health', blockRect(7, 5).cx + 8, blockRect(7, 5).cz, 0, { respawn: 60 });
-    spawnPickup('armor', blockRect(0, 8).cx, blockRect(0, 8).cz, 0, { respawn: 120 });
-    spawnPickup('ammo', poi.gunshop.x + 2, poi.gunshop.z + 1, 24, { respawn: 60, weapon: 'pistol' });
-    const hidden = [[1, 3], [5, 1], [8, 6], [3, 0], [6, 4], [0, 5], [4, 8], [8, 3]];
-    for (const [i, j] of hidden) { const b = blockRect(i, j); spawnPickup('cash', b.x0 + 2, b.z0 + 2, 250, { respawn: 300 }); }
+    for (const h of poi.hospitals) spawnPickup('health', h.pos.x + 3, h.pos.z, 0, { respawn: 60 });
+    for (const pl of poi.police) spawnPickup('armor', pl.pos.x - 4, pl.pos.z, 0, { respawn: 90 });
+    poi.parks.forEach((pk, i) => spawnPickup(i % 3 === 0 ? 'armor' : 'health', pk.x + 6, pk.z, 0, { respawn: 90 }));
+    for (const g of poi.gunshops) spawnPickup('ammo', g.x + 2, g.z + 1, 24, { respawn: 60, weapon: 'pistol' });
+    for (let k = 0; k < 40; k++) { const b = blockRect(Math.floor(Math.random() * 28), Math.floor(Math.random() * 28)); spawnPickup('cash', b.x0 + 2, b.z0 + 2, 250, { respawn: 300 }); }
   }
   // --- helpers used by missions ---
   objective(t) { G.hud.objective(t); }
@@ -263,6 +260,16 @@ export class Missions {
   }
   clearTargets() { for (const t of this.targets) t.remove(); this.targets = []; G.gps = null; this.extraBlip = null; }
   timer(s) { this.timeLeft = s; this.timerOn = true; }
+  startJob(def) {
+    if (this.active) return;
+    this.active = Object.create(def); this.active.reward = def.reward;
+    this.giver.setVisible(false);
+    G.hud.bigMessage(def.title.toUpperCase(), def.intro, def.police ? '#4f8cff' : '#7dff8a', 3.5, true);
+    G.audio && G.audio.missionStart();
+    this.active.start(this);
+  }
+  cancel() { if (!this.active) return; const a = this.active; this.end(); if (a.police && G.careers) G.careers.calloutT = 10; }
+  finish(title, sub) { G.hud.bigMessage(title, sub, '#ffd23f', 3.5); this.end(); }
   start(i) {
     const def = MISSIONS[i];
     this.active = Object.create(def); this.active.reward = def.reward;
@@ -276,11 +283,13 @@ export class Missions {
     this.active = null; this.clearTargets(); this.timerOn = false; G.hud.objective(''); G.hud.timer(null);
     this.giver.setVisible(this.index < MISSIONS.length);
   }
-  pass(sub = '') {
-    const r = this.active.reward;
+  pass(sub = '', mult = 1) {
+    const a = this.active;
+    const r = Math.round(a.reward * mult * (a.job && G.careers ? G.careers.mult : 1));
     G.player.addMoney(r);
-    G.hud.bigMessage('MISSION PASSED', `${fmtMoney(r)}${sub ? ' — ' + sub : ''}`, '#ffd23f', 4);
+    G.hud.bigMessage(a.job ? 'JOB COMPLETE' : 'MISSION PASSED', `${fmtMoney(r)}${sub ? ' — ' + sub : ''}`, '#ffd23f', 4);
     G.audio && G.audio.missionPass();
+    if (a.job) { if (a.xp && G.careers) G.careers.addXP(a.xp); this.end(); G.save && G.save(); return; }
     this.index++;
     this.end();
     if (this.index >= MISSIONS.length) setTimeout(() => G.hud.bigMessage('HARBOR CITY IS YOURS', 'All missions complete. Keep robbing banks and causing chaos!', '#7dff8a', 6), 4500);
@@ -288,7 +297,7 @@ export class Missions {
   }
   fail(reason) {
     if (!this.active) return;
-    G.hud.bigMessage('MISSION FAILED', reason, '#ff4040', 4);
+    G.hud.bigMessage(this.active.job ? 'JOB FAILED' : 'MISSION FAILED', reason, '#ff4040', 4);
     G.audio && G.audio.missionFail();
     this.end();
   }
@@ -332,11 +341,8 @@ export class Missions {
         }
         continue;
       }
-      if (d > 2 || P.vehicle) { if (a.kind === 'bank' && a.prog > 0 && d > 8) a.prog = 0; continue; }
-      if (a.kind === 'gunshop') {
-        G.prompt = 'Press E to shop';
-        if (keyPressed('KeyE')) G.hud.openShop();
-      } else if (a.kind === 'store') {
+      if (d > 2 || P.vehicle || G.prompt) { if (a.kind === 'bank' && a.prog > 0 && d > 8) a.prog = 0; continue; }
+      if (a.kind === 'store') {
         G.prompt = 'Hold E to rob the register';
         if (key('KeyE')) {
           a.prog = (a.prog || 0) + dt; G.hold = { label: 'EMPTYING REGISTER', t: a.prog / 4 };

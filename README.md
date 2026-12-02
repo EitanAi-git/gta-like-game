@@ -18,34 +18,60 @@ Then open <http://localhost:8000>. three.js is bundled in `lib/`, so the game wo
 
 ## Features
 
-- **City**: a procedurally generated 9×9-block city with a downtown of glass towers, brick neighbourhoods, parks, a central plaza, beaches and a container port.
-- **Day/night cycle**: one in-game day lasts 16 real minutes. The sky changes colour, windows light up, there are stars and a moon, street lamps light the road, and cars have working headlights.
-- **On foot**: walk, sprint, jump, punch, and use a pistol, SMG or shotgun. Aim over the shoulder with a crosshair, reload, and get recoil.
-- **Driving**: arcade physics with weight transfer, handbrake drifts, tyre smoke, damage, smoke and fire, and explosions. Eight vehicle types including a sports car, muscle car, van, taxi, police cruiser and SWAT van.
-- **Vehicles**: enter, exit or carjack any car with **F**. Drivers get pulled out and run away.
-- **Traffic AI**: cars stay in the right-hand lane, turn at intersections, brake for obstacles and pedestrians, and honk when stuck.
-- **Pedestrians**: they walk the sidewalks and cross streets, flee from gunfire, fight back sometimes, drop cash, and get thrown when hit by a car.
-- **Wanted level (1–5 stars)**: crimes need witnesses. Police respond with:
-  - patrol cars, then pursuit cars that ram you
-  - cops on foot who arrest you at 1 star and shoot at 2+
-  - SWAT vans at 4+ stars
-  - a helicopter with a searchlight at 4+ stars
-- **Losing the cops**: get out of the flashing search circle on the minimap and stay hidden, or use the Paint & Spray shop.
-- **Busted / Wasted**: you respawn at the police station or hospital and pay a fee.
-- **Money**:
-  - rob 24/7 Marts (hold **E**)
-  - crack bank vaults (hold **E**; guards show up and the heat goes to 4 stars)
-  - mug people, pick up hidden cash packages, and earn mission rewards
-- **Gun shop**: buy weapons, ammo, armor and first aid.
-- **Five story missions**, started from the yellow marker at the Den:
-  1. Wheels of Fortune: steal a sports car against the clock
-  2. Special Delivery: a package run with the police on your tail
-  3. Loose Ends: take out a gang boss and his bodyguards
-  4. Downtown Dash: a checkpoint race across the city
-  5. The Big Score: rob the National Bank and escape
-- **HUD**: rotating minimap with GPS route, full city map (**M**) with clickable waypoints, health and armor bars, stars, money counter, speedometer and mission timer.
-- **Sound**: every effect is synthesized with Web Audio (engine, siren, guns, explosions, UI).
-- **Saving**: progress saves automatically to `localStorage`.
+### A big city
+- 28×28 blocks, about 2.3 km across, built procedurally.
+- Districts:
+  - a downtown of glass towers
+  - midtown shops with awnings
+  - an industrial port
+  - suburbs of pitched-roof houses with lawns and driveways
+  - parks and palm-lined beaches
+- Street furniture: traffic lights, benches, bins and hydrants.
+- Day/night cycle: lit windows, stars and moon, street-lamp light on the road, car headlights.
+
+### Living the life you want
+- **Normal life**:
+  - drive taxi shifts (get in any cab and press **E**)
+  - deliver food for Big Bite Burgers
+  - buy a house (sleep and save, fetch your cars from its garage)
+  - buy new outfits at Threads
+  - eat to heal
+- **Police career**:
+  - join at any police station
+  - go on duty for a uniform, taser and pepper spray
+  - respond to callouts: fleeing suspects, armed robberies and violent drunks
+  - stun suspects, then press **E** to arrest them
+  - earn a salary, rank up from Officer to Chief, and toggle your siren with **G**
+  - committing crimes on duty gets you fired
+- **Gangs**:
+  - join the **Serpents** (green) or the **Royals** (purple) at their hangouts
+  - your gang has your back on its turf, and the rival gang shoots on sight
+  - gang jobs: turf wars, product runs and protection money
+  - rank up from Recruit to Boss
+- **Car dealership**: Premium Motors has a showroom with 8 models, from a $9k hatchback to a $220k supercar. Owned cars show on the map and can be fetched from any home garage.
+
+### Crime
+- Rob 24/7 Marts and bank vaults, or mug people (aim a gun at them, or pepper-spray them, then press **E**).
+- **Wanted level (1–5 stars)**: cops arrest and tase at 1 star and shoot at 2+, then come SWAT vans and a helicopter with a searchlight.
+- Lose the cops by leaving the search circle or using Paint & Spray.
+
+### Weapons
+- Fists, baseball bat, knife, pepper spray, taser (police), pistol, SMG, shotgun, assault rifle and rocket launcher.
+- Shooting a car sets it on fire and it explodes; hit the fuel tank at the back for extra damage.
+- Gangs, cops and criminals fight each other as well as you.
+
+### Driving
+- Arcade physics with drifting, damage, smoke and fire.
+- Rounded car models with wheel arches, sloped windshields and spoked wheels.
+- Traffic that follows lanes, and parked cars in driveways and lots.
+
+### Story
+- Five story missions, started at the yellow marker at the Den.
+
+### Interface and sound
+- Minimap with GPS route and gang territories.
+- Full map (**M**) with clickable waypoints and a legend.
+- Synthesized sound, and saving to `localStorage`.
 
 ## Controls
 
@@ -57,9 +83,11 @@ Then open <http://localhost:8000>. three.js is bundled in `lib/`, so the game wo
 | Space | Jump / handbrake |
 | F or Enter | Enter / exit / carjack a vehicle |
 | Left / right mouse | Shoot / aim |
-| 1–4, Q, mouse wheel | Switch weapon |
+| 1–9, 0, Q, mouse wheel | Switch weapon |
 | R | Reload |
-| E | Interact (start missions, rob, shop, respray) |
+| E | Interact (missions, shops, jobs, rob, arrest) |
+| Right mouse at people | Make them put their hands up |
+| G | Police siren (in a police car) |
 | H | Horn |
 | V | Camera distance |
 | M | City map (click to set a waypoint) |
@@ -69,7 +97,8 @@ Then open <http://localhost:8000>. three.js is bundled in `lib/`, so the game wo
 
 These keep the frame rate smooth:
 
-- Buildings, roads and props are merged into a few large meshes.
+- The city is split into chunks. Only chunks within view distance are drawn, and small details only up close.
+- Buildings, roads and props are merged into a few large meshes per chunk.
 - Street lamps and trees are drawn with GPU instancing.
 - Each car and person is built from a handful of vertex-coloured meshes. A typical frame uses about 40–170 draw calls.
 - Distant cars and pedestrians are culled, and traffic and crowds spawn and despawn around the player.
@@ -92,7 +121,9 @@ js/peds.js        pedestrians, cops on foot, NPC combat
 js/player.js      player controller + third-person camera
 js/combat.js      weapons, hit detection, explosions
 js/police.js      wanted system, police AI, helicopter
-js/missions.js    story missions, robberies, shops, markers
+js/missions.js    story missions, robberies, respray, markers, job runner
+js/careers.js     police / gang / civilian careers, jobs, shops, dealership, houses
+js/geom.js        merges primitives into single vertex-coloured meshes
 js/hud.js         HUD, minimap, map, shop UI
 js/audio.js       synthesized audio
 js/pickups.js     cash / health / armor / ammo pickups

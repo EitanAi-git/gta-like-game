@@ -8,8 +8,8 @@ import { spawnPed } from './peds.js';
 import { npcShoot, explosion, crime } from './combat.js';
 
 const THRESH = [1, 40, 110, 220, 380];
-const HEAT = { shot: 2, assault: 5, killCiv: 26, hitCop: 30, killCop: 60, carjack: 14, carjackCop: 40, copcar: 6, copcarDestroyed: 45, robStore: 45, robBank: 230, heliDown: 80 };
-const NEED_WITNESS = { shot: 1, assault: 1, killCiv: 1, carjack: 1 };
+const HEAT = { threat: 2, shot: 2, assault: 5, killCiv: 26, hitCop: 30, killCop: 60, carjack: 14, carjackCop: 40, copcar: 6, copcarDestroyed: 45, robStore: 45, robBank: 230, heliDown: 80 };
+const NEED_WITNESS = { shot: 1, assault: 1, killCiv: 1, carjack: 1, threat: 1 };
 
 export class Wanted {
   constructor() {
@@ -29,6 +29,17 @@ export class Wanted {
   }
   crime(type, pos) {
     if (G.player.dead) return;
+    const C = G.career;
+    if (C && C.faction === 'police' && C.onDuty) {
+      // officers may fire weapons and commandeer vehicles; serious crimes get you fired
+      if (type === 'shot' || type === 'carjack' || type === 'copcar' || type === 'threat') return;
+      if (type === 'assault') {
+        C.strikes = (C.strikes || 0) + 1;
+        G.hud.notify(`Misconduct warning ${C.strikes}/3`, '#ff8080');
+        if (C.strikes < 3) return;
+        G.careers.fire('Too many misconduct warnings');
+      } else G.careers.fire('You committed a crime on duty');
+    }
     if (this.stars === 0 && NEED_WITNESS[type] && !this.witnessed(pos)) return;
     if (type === 'hitCop' || type === 'killCop' || type === 'copcarDestroyed') G.player.shotCops = true;
     this.heat += HEAT[type] ?? 5;
@@ -108,7 +119,7 @@ export class Wanted {
       if (!p.isCop || p.dead || p.removed || p.state === 'ragdoll' || p.state === 'getup' || p.state === 'board') continue;
       if (Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z) < (onFoot ? 1.9 : P.vehicle.T.wid / 2 + 1.6)) { near = true; break; }
     }
-    if (near && slow && P.stunT <= 0) this.bustT += dt; else this.bustT = Math.max(0, this.bustT - dt * 2);
+    if (near && slow) this.bustT += dt * (P.stunT > 0 ? 2 : 1); else this.bustT = Math.max(0, this.bustT - dt * 2);
     if (this.bustT > (onFoot ? 1.5 : 2.5)) { this.bustT = 0; G.onBusted && G.onBusted(); }
   }
 }
