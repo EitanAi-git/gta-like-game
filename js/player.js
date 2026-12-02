@@ -238,7 +238,6 @@ export class Player {
     const c = v.ctrl;
     c.throttle = (key('KeyW') || key('ArrowUp') ? 1 : 0) - (key('KeyS') || key('ArrowDown') ? 1 : 0);
     c.steer = (key('KeyA') || key('ArrowLeft') ? 1 : 0) - (key('KeyD') || key('ArrowRight') ? 1 : 0);
-    G.stickSteering = false;
     if (analog.active) {
       const mag = Math.min(1, Math.hypot(analog.x, analog.y));
       const keysUsed = c.throttle !== 0 || c.steer !== 0; // GAS/REV buttons or keyboard take priority
@@ -251,8 +250,6 @@ export class Player {
           c.steer = clamp(diff * 2.4, -1, 1);
           const k = Math.abs(diff) > 1.6 && v.speed > 10 ? 0.25 : Math.abs(diff) > 0.8 && v.speed > 18 ? 0.55 : 1;
           c.throttle = clamp(mag * 1.15, 0, 1) * k;
-          // hold the camera still while turning toward a sideways/backwards direction (avoids driving in circles)
-          G.stickSteering = Math.abs(Math.atan2(analog.x, -analog.y)) > 0.45 || Math.abs(diff) > 0.35;
         }
       } else {
         // classic: stick left/right steers, up/down is gas/brake
@@ -353,7 +350,7 @@ export function updateCamera(dt) {
   if (v) {
     pivot.set(v.pos.x, v.pos.y + v.T.hgt + 0.45, v.pos.z);
     dist = [0.7, 1, 1.45][c.mode] * (4.2 + v.T.len);
-    if (G.time - c.lastMouse > 1.3 && Math.abs(v.speed) > 2 && !G.stickSteering) {
+    if (G.time - c.lastMouse > 1.3 && Math.abs(v.speed) > 2) {
       c.yaw = dampAngle(c.yaw, v.speed > 0 ? v.h : v.h, 2.6, dt);
       c.pitch = damp(c.pitch, 0.2, 2, dt);
     }
