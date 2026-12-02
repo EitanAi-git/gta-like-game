@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { G } from './state.js';
 import { Character } from './character.js';
-import { key, keyPressed, mouse } from './input.js';
+import { key, keyPressed, mouse, analog } from './input.js';
 import { clamp, damp, dampAngle, lerp, wrapAngle } from './util.js';
 import { collideCircle, groundHeight, rayBuildings } from './world.js';
 import { WEAPONS, WEAPON_ORDER, raycast, applyHit, tracer, muzzleFlash, crime, fireRocket, sprayCone, taserShot } from './combat.js';
@@ -238,6 +238,13 @@ export class Player {
     const c = v.ctrl;
     c.throttle = (key('KeyW') || key('ArrowUp') ? 1 : 0) - (key('KeyS') || key('ArrowDown') ? 1 : 0);
     c.steer = (key('KeyA') || key('ArrowLeft') ? 1 : 0) - (key('KeyD') || key('ArrowRight') ? 1 : 0);
+    if (analog.active) {
+      // analog touch stick: proportional steering and throttle, with a dead zone and a gentle curve
+      const dz = (a, z) => (Math.abs(a) < z ? 0 : Math.sign(a) * ((Math.abs(a) - z) / (1 - z)));
+      const sx = dz(analog.x, 0.12), sy = dz(analog.y, 0.2);
+      if (!c.steer) c.steer = -Math.sign(sx) * Math.pow(Math.abs(sx), 1.6);
+      if (!c.throttle) c.throttle = clamp(-sy * 1.3, -1, 1);
+    }
     c.handbrake = key('Space');
     if (keyPressed('KeyH')) G.audio && G.audio.horn(v.pos, 1);
     if (keyPressed('KeyG') && v.isPolice) { v.siren = !v.siren; G.hud.notify(v.siren ? 'Siren on' : 'Siren off', '#9fd0ff'); }
@@ -250,13 +257,15 @@ export class Player {
     const cam = G.cam;
     let mx = (key('KeyD') || key('ArrowRight') ? 1 : 0) - (key('KeyA') || key('ArrowLeft') ? 1 : 0);
     let mz = (key('KeyW') || key('ArrowUp') ? 1 : 0) - (key('KeyS') || key('ArrowDown') ? 1 : 0);
+    const stickMag = analog.active ? Math.min(1, Math.hypot(analog.x, analog.y)) : 0;
+    if (analog.active && !mx && !mz && stickMag > 0.15) { mx = analog.x; mz = -analog.y; }
     if (this.stunT > 0) { mx = mz = 0; this.stunT -= dt; }
     const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw), rx = -fz, rz = fx;
     let wx = fx * mz + rx * mx, wz = fz * mz + rz * mx;
     const l = Math.hypot(wx, wz); if (l > 0) { wx /= l; wz /= l; }
     const aiming = mouse.right && !WEAPONS[this.cur].melee;
-    const sprint = key('ShiftLeft') || key('ShiftRight');
-    const speed = aiming ? 2.6 : sprint ? 7.4 : 4.6;
+    const sprint = key('ShiftLeft') || key('ShiftRight') || stickMag > 0.93;
+    const speed = aiming ? 2.6 : sprint ? 7.4 : analog.active && stickMag > 0.15 ? 4.6 * clamp(stickMag * 1.4, 0.4, 1) : 4.6;
     const resp = this.onGround ? 12 : 2;
     if (this.stunT <= 0) { this.vx = damp(this.vx, wx * speed, resp, dt); this.vz = damp(this.vz, wz * speed, resp, dt); }
     else { this.vx = damp(this.vx, 0, 3, dt); this.vz = damp(this.vz, 0, 3, dt); }

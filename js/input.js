@@ -42,6 +42,8 @@ export function requestLock() {
   try { const p = canvasEl.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* unsupported */ }
 }
 export function releaseLock() { if (document.pointerLockElement) document.exitPointerLock(); }
+// analog stick from touch controls (x: right +, y: down +)
+export const analog = { x: 0, y: 0, active: false };
 // virtual keys for touch controls
 export function setKey(code, down) {
   if (down) { if (!keys.has(code)) pressed.add(code); keys.add(code); }

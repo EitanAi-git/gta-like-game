@@ -235,7 +235,7 @@ function frame() {
   if (!G.paused && keyPressed('KeyP')) setPaused(true);
   if (G.uiOpen && !G.mapOpen && keyPressed('Escape')) G.hud.closeMenu();
   if (keyPressed('KeyC') && !G.uiOpen && !G.paused && !player.dead) G.careers.carMenu();
-  if (G.paused || G.hud.menuBuild) { renderer.render(scene, camera); endFrame(); return; }
+  if (G.paused || G.hud.menuBuild) { updateTouch(); renderer.render(scene, camera); endFrame(); return; }
 
   if (player.dead) { dt *= 0.45; deathT -= raw; if (deathT <= 0 && deathKind) respawnAfterDeath(); }
   G.time += dt;
