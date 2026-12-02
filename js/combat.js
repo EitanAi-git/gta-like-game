@@ -18,7 +18,7 @@ export const WEAPONS = {
 };
 export const WEAPON_ORDER = ['fists', 'bat', 'knife', 'spray', 'taser', 'pistol', 'smg', 'shotgun', 'rifle', 'rpg'];
 
-export function crime(type, pos) { if (G.wanted) G.wanted.crime(type, pos); }
+export function crime(type, pos, victim = null) { if (G.wanted) G.wanted.crime(type, pos, victim); }
 
 // ----- tracers & muzzle flash light -----
 const tracers = [];

@@ -8,26 +8,32 @@ import { spawnPed } from './peds.js';
 import { npcShoot, explosion, crime } from './combat.js';
 
 const THRESH = [1, 40, 110, 220, 380];
-const HEAT = { threat: 2, shot: 2, assault: 5, killCiv: 26, hitCop: 30, killCop: 60, carjack: 14, carjackCop: 40, copcar: 6, copcarDestroyed: 45, robStore: 45, robBank: 230, heliDown: 80 };
-const NEED_WITNESS = { shot: 1, assault: 1, killCiv: 1, carjack: 1, threat: 1 };
+const HEAT = { mug: 6, runOver: 20, threat: 2, shot: 2, assault: 5, killCiv: 26, hitCop: 30, killCop: 60, carjack: 14, carjackCop: 40, copcar: 6, copcarDestroyed: 45, robStore: 45, robBank: 230, heliDown: 80 };
+const NEED_WITNESS = { shot: 1, assault: 1, killCiv: 1, carjack: 1, threat: 1, mug: 1, runOver: 1 };
+// Seconds a civilian witness needs to call it in. Crimes not listed (murder, running people over,
+// attacking cops, bank jobs...) are reported immediately. A cop who sees anything reacts at once.
+const REPORT_DELAY = { robStore: 2, carjack: 3, assault: 3, mug: 4, shot: 4, threat: 5 };
 
 export class Wanted {
   constructor() {
     this.heat = 0; this.stars = 0; this.seen = false; this.lastSeen = new THREE.Vector3();
     this.unseenT = 0; this.evadeT = 0; this.spawnT = 0; this.bustT = 0; this.flashT = 0;
+    this.reports = [];
   }
   get searchRadius() { return 45 + this.stars * 30; }
-  witnessed(pos) {
+  // Who saw it? Returns { cop: true } for police, { civ: ped } for a civilian, or null.
+  witness(pos, exclude = null) {
+    for (const p of G.peds) if (p.isCop && !p.dead && !p.removed && p.pos.distanceTo(pos) < 70 && lineOfSight(p.pos.x, 1.6, p.pos.z, pos.x, 1.4, pos.z)) return { cop: true };
+    for (const v of G.vehicles) if (v.isPolice && v.driver === 'cop' && v.pos.distanceTo(pos) < 70 && lineOfSight(v.pos.x, 1.5, v.pos.z, pos.x, 1.4, pos.z)) return { cop: true };
+    let best = null, bd = 30;
     for (const p of G.peds) {
-      if (p.dead || p.removed) continue;
-      const d = p.pos.distanceTo(pos);
-      if (p.isCop && d < 70 && lineOfSight(p.pos.x, 1.6, p.pos.z, pos.x, 1.4, pos.z)) return true;
-      if (p.kind === 'civ' && d < 30) return true;
+      if (p.kind !== 'civ' || p.dead || p.removed || p.state === 'stunned' || p === exclude) continue;
+      const d = p.pos.distanceTo(pos); if (d < bd) { bd = d; best = p; }
     }
-    for (const v of G.vehicles) if (v.isPolice && v.driver === 'cop' && v.pos.distanceTo(pos) < 70 && lineOfSight(v.pos.x, 1.5, v.pos.z, pos.x, 1.4, pos.z)) return true;
-    return false;
+    return best ? { civ: best } : null;
   }
-  crime(type, pos) {
+  witnessed(pos) { return !!this.witness(pos); }
+  crime(type, pos, victim = null) {
     if (G.player.dead) return;
     const C = G.career;
     if (C && C.faction === 'police' && C.onDuty) {
@@ -40,11 +46,34 @@ export class Wanted {
         G.careers.fire('Too many misconduct warnings');
       } else G.careers.fire('You committed a crime on duty');
     }
-    if (this.stars === 0 && NEED_WITNESS[type] && !this.witnessed(pos)) return;
+    if (this.stars > 0) { this.apply(type); return; } // already wanted: everything counts at once
+    let w = this.witness(pos, victim);
+    let delay = REPORT_DELAY[type];
+    // nobody else saw it: a mugged/assaulted victim only sometimes calls it in, and slower
+    if (!w && victim && !victim.dead && victim.kind === 'civ' && delay && Math.random() < 0.5) { w = { civ: victim }; delay += 4; }
+    if (NEED_WITNESS[type] && !w) return;
+    if (!delay || (w && w.cop)) { this.apply(type); return; }
+    // a civilian (or the shop clerk) needs a few seconds to call it in
+    const existing = this.reports.find((r) => r.witness === (w ? w.civ : null));
+    if (existing) { existing.heat += HEAT[type] ?? 5; existing.t = Math.min(existing.t, delay); return; }
+    this.reports.push({ type, heat: HEAT[type] ?? 5, t: delay, total: delay, witness: w ? w.civ : null });
+    if (G.time - (this.lastCallNote || -99) > 4) { this.lastCallNote = G.time; G.hud.notify(w ? 'A witness is calling the cops...' : 'The clerk is calling the cops...', '#ffb070'); }
+  }
+  apply(type, heat = HEAT[type] ?? 5) {
     if (type === 'hitCop' || type === 'killCop' || type === 'copcarDestroyed') G.player.shotCops = true;
-    this.heat += HEAT[type] ?? 5;
+    this.heat += heat;
     if (this.stars === 0) { this.lastSeen.copy(G.player.worldPos()); this.seen = true; this.unseenT = 0; }
     this.recompute();
+  }
+  updateReports(dt) {
+    if (!this.reports.length) return;
+    if (G.player.dead) { this.reports.length = 0; return; }
+    for (const r of this.reports) {
+      if (r.witness && (r.witness.dead || r.witness.removed)) { r.done = true; continue; } // the call never happened
+      r.t -= dt;
+      if (r.t <= 0) { r.done = true; this.apply(r.type, r.heat); if (this.stars > 0) G.hud.notify('Crime reported - cops are on the way!', '#ff7070'); }
+    }
+    this.reports = this.reports.filter((r) => !r.done);
   }
   setMinStars(n) { this.heat = Math.max(this.heat, THRESH[n - 1]); if (this.stars === 0) this.lastSeen.copy(G.player.worldPos()); this.seen = true; this.recompute(); }
   recompute() {
@@ -54,7 +83,7 @@ export class Wanted {
   }
   clear(evaded = false) {
     const had = this.stars;
-    this.heat = 0; this.stars = 0; this.evadeT = 0; this.unseenT = 0; this.bustT = 0;
+    this.heat = 0; this.stars = 0; this.evadeT = 0; this.unseenT = 0; this.bustT = 0; this.reports = [];
     G.player.shotCops = false;
     for (const p of G.peds) if (p.isCop && !p.mission && !p.dead) p.state = 'leave';
     if (evaded && had) G.hud.notify('You lost the cops!', '#9fd0ff');
@@ -72,6 +101,7 @@ export class Wanted {
     return false;
   }
   update(dt) {
+    this.updateReports(dt);
     const P = G.player, pp = P.worldPos();
     if (this.flashT > 0) this.flashT -= dt;
     if (this.stars === 0 || P.dead) {
