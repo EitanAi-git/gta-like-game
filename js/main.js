@@ -124,6 +124,8 @@ function setupSettings(root) {
   s.oninput = () => { G.settings.sens = +s.value; };
   inv.onchange = () => { G.settings.invertY = inv.checked; };
   vol.oninput = () => { G.settings.volume = +vol.value; G.audio.setVolume(+vol.value); };
+  const st = root.querySelector('.q-steer');
+  if (st) { st.value = G.settings.touchSteer || 'camera'; st.onchange = () => { G.settings.touchSteer = st.value; }; }
   fps.onchange = () => { G.settings.fps = fps.checked; $('fps').style.display = fps.checked ? 'block' : 'none'; };
 }
 setupSettings(menu); setupSettings(pause);

@@ -170,3 +170,6 @@ body.in-car .tbtns .enter { right: 100px; bottom: 80px; }
 body.in-car .tbtns .act { right: 175px; bottom: 150px; }
 body.in-car .tbtns .horn { right: 170px; bottom: 0; width: 50px; height: 50px; font-size: 13px; }
 body.in-car .tbtns .siren { right: 175px; bottom: 75px; width: 50px; height: 50px; font-size: 12px; }
+
+.touchOnly { display: none !important; }
+body.touch .touchOnly { display: flex !important; }

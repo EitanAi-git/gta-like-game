@@ -238,12 +238,29 @@ export class Player {
     const c = v.ctrl;
     c.throttle = (key('KeyW') || key('ArrowUp') ? 1 : 0) - (key('KeyS') || key('ArrowDown') ? 1 : 0);
     c.steer = (key('KeyA') || key('ArrowLeft') ? 1 : 0) - (key('KeyD') || key('ArrowRight') ? 1 : 0);
+    G.stickSteering = false;
     if (analog.active) {
-      // analog touch stick: proportional steering and throttle, with a dead zone and a gentle curve
-      const dz = (a, z) => (Math.abs(a) < z ? 0 : Math.sign(a) * ((Math.abs(a) - z) / (1 - z)));
-      const sx = dz(analog.x, 0.12), sy = dz(analog.y, 0.2);
-      if (!c.steer) c.steer = -Math.sign(sx) * Math.pow(Math.abs(sx), 1.6);
-      if (!c.throttle) c.throttle = clamp(-sy * 1.3, -1, 1);
+      const mag = Math.min(1, Math.hypot(analog.x, analog.y));
+      const keysUsed = c.throttle !== 0 || c.steer !== 0; // GAS/REV buttons or keyboard take priority
+      if (G.settings.touchSteer !== 'classic' && !keysUsed) {
+        // camera-relative: the car turns to drive the way the stick points on screen (turning around if needed)
+        if (mag > 0.2) {
+          const yaw = G.cam.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
+          const wx = fx * -analog.y + rx * analog.x, wz = fz * -analog.y + rz * analog.x;
+          const diff = wrapAngle(Math.atan2(wx, wz) - v.h);
+          c.steer = clamp(diff * 2.4, -1, 1);
+          const k = Math.abs(diff) > 1.6 && v.speed > 10 ? 0.25 : Math.abs(diff) > 0.8 && v.speed > 18 ? 0.55 : 1;
+          c.throttle = clamp(mag * 1.15, 0, 1) * k;
+          // hold the camera still while turning toward a sideways/backwards direction (avoids driving in circles)
+          G.stickSteering = Math.abs(Math.atan2(analog.x, -analog.y)) > 0.45 || Math.abs(diff) > 0.35;
+        }
+      } else {
+        // classic: stick left/right steers, up/down is gas/brake
+        const dz = (a, z) => (Math.abs(a) < z ? 0 : Math.sign(a) * ((Math.abs(a) - z) / (1 - z)));
+        const sx = dz(analog.x, 0.12), sy = dz(analog.y, 0.2);
+        if (!c.steer) c.steer = -Math.sign(sx) * Math.pow(Math.abs(sx), 1.6);
+        if (!c.throttle) c.throttle = clamp(-sy * 1.3, -1, 1);
+      }
     }
     c.handbrake = key('Space');
     if (keyPressed('KeyH')) G.audio && G.audio.horn(v.pos, 1);
@@ -336,7 +353,7 @@ export function updateCamera(dt) {
   if (v) {
     pivot.set(v.pos.x, v.pos.y + v.T.hgt + 0.45, v.pos.z);
     dist = [0.7, 1, 1.45][c.mode] * (4.2 + v.T.len);
-    if (G.time - c.lastMouse > 1.3 && Math.abs(v.speed) > 2) {
+    if (G.time - c.lastMouse > 1.3 && Math.abs(v.speed) > 2 && !G.stickSteering) {
       c.yaw = dampAngle(c.yaw, v.speed > 0 ? v.h : v.h, 2.6, dt);
       c.pitch = damp(c.pitch, 0.2, 2, dt);
     }
