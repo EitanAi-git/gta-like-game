@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harbor City Hustle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="loading"><div class="logo">HARBOR CITY <span>HUSTLE</span></div><div class="sub">Building the city…</div></div>
+
+<div id="hud" class="hidden">
+  <div id="topRight">
+    <div id="clock">10:30</div>
+    <div id="weaponBox"><span id="weaponName">PISTOL</span><span id="ammo"></span><div id="reloadTxt">RELOADING</div></div>
+    <div id="money">$0</div>
+    <div id="stars"></div>
+  </div>
+  <div id="minimapWrap">
+    <canvas id="minimap" width="220" height="220"></canvas>
+    <div id="bars"><div class="bar hp"><div id="hpBar"></div></div><div class="bar ar"><div id="armorBar"></div></div></div>
+  </div>
+  <div id="objective"></div>
+  <div id="timer"></div>
+  <div id="notify"></div>
+  <div id="prompt"></div>
+  <div id="progress"><div id="progressFill"></div><span id="progressLabel"></span></div>
+  <div id="speedo"><div id="speed">0</div><span>KM/H</span></div>
+  <div id="carName"></div>
+  <div id="crosshair"></div>
+  <div id="bigMsg"><div id="bigTitle"></div><div id="bigSub"></div></div>
+  <div id="damageFlash"></div>
+  <div id="fps"></div>
+  <div id="hint">M Map · Esc Pause</div>
+</div>
+
+<div id="bigMap" class="hidden"><canvas id="bigMapCanvas"></canvas><div class="hint">Click to set a waypoint · Right-click to clear · M to close</div></div>
+
+<div id="shop" class="hidden">
+  <div class="panel">
+    <h2>AMMO &amp; ARMS</h2>
+    <div class="cash">Cash: <span id="shopCash">$0</span></div>
+    <div id="shopItems"></div>
+    <button id="shopClose" class="btn">LEAVE SHOP</button>
+  </div>
+</div>
+
+
+<div id="menu" class="hidden overlay">
+  <div class="panel wide">
+    <div class="logo">HARBOR CITY <span>HUSTLE</span></div>
+    <div class="tag">An open-world crime sandbox</div>
+    <div id="missionProgress"></div>
+    <div class="buttons"><button id="btnPlay" class="btn big">PLAY</button><button id="btnNew" class="btn">NEW GAME</button></div>
+    <div class="cols">
+      <div class="settings">
+        <h3>Settings</h3>
+        <label>Graphics <select class="q-quality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (fastest)</option></select></label>
+        <label>Mouse sensitivity <input class="q-sens" type="range" min="0.3" max="2.5" step="0.1"></label>
+        <label>Volume <input class="q-vol" type="range" min="0" max="1" step="0.05"></label>
+        <label class="chk"><input class="q-invert" type="checkbox"> Invert mouse Y</label>
+        <label class="chk"><input class="q-fps" type="checkbox"> Show FPS</label>
+      </div>
+      <div class="controls">
+        <h3>Controls</h3>
+        <table>
+          <tr><td>WASD</td><td>Move / drive</td></tr>
+          <tr><td>Mouse</td><td>Look around (click to lock)</td></tr>
+          <tr><td>Shift</td><td>Sprint</td></tr>
+          <tr><td>Space</td><td>Jump / handbrake</td></tr>
+          <tr><td>F</td><td>Enter / exit / jack vehicle</td></tr>
+          <tr><td>LMB / RMB</td><td>Shoot / aim</td></tr>
+          <tr><td>1-4, Q, wheel</td><td>Switch weapon</td></tr>
+          <tr><td>R</td><td>Reload</td></tr>
+          <tr><td>E</td><td>Interact (missions, rob, shop)</td></tr>
+          <tr><td>H</td><td>Horn</td></tr>
+          <tr><td>V</td><td>Camera distance</td></tr>
+          <tr><td>M</td><td>City map + waypoint</td></tr>
+          <tr><td>Esc / P</td><td>Pause</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="pause" class="hidden overlay">
+  <div class="panel">
+    <div class="logo small">PAUSED</div>
+    <div class="buttons col"><button id="btnResume" class="btn big">RESUME</button><button id="btnSave" class="btn">SAVE GAME</button><button id="btnQuit" class="btn">MAIN MENU</button></div>
+    <div class="settings">
+      <label>Graphics <select class="q-quality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (fastest)</option></select></label>
+      <label>Mouse sensitivity <input class="q-sens" type="range" min="0.3" max="2.5" step="0.1"></label>
+      <label>Volume <input class="q-vol" type="range" min="0" max="1" step="0.05"></label>
+      <label class="chk"><input class="q-invert" type="checkbox"> Invert mouse Y</label>
+      <label class="chk"><input class="q-fps" type="checkbox"> Show FPS</label>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

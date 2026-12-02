@@ -1,0 +1,243 @@
+// HUD: money, wanted stars, health/armor, weapon, clock, minimap with GPS, full map, messages and shop.
+import { G } from './state.js';
+import { renderMapImage, findPath, nearestNode, nodePos } from './world.js';
+import { fmtMoney, fmtTime, clamp } from './util.js';
+import { WEAPONS } from './combat.js';
+import { releaseLock, requestLock } from './input.js';
+
+const $ = (id) => document.getElementById(id);
+
+export class HUD {
+  constructor() {
+    this.el = {
+      hud: $('hud'), money: $('money'), stars: $('stars'), clock: $('clock'), weapon: $('weaponName'), ammo: $('ammo'),
+      hp: $('hpBar'), armor: $('armorBar'), objective: $('objective'), timer: $('timer'), notify: $('notify'), prompt: $('prompt'),
+      progress: $('progress'), progressFill: $('progressFill'), progressLabel: $('progressLabel'),
+      speedo: $('speedo'), speed: $('speed'), carName: $('carName'), crosshair: $('crosshair'),
+      big: $('bigMsg'), bigTitle: $('bigTitle'), bigSub: $('bigSub'), flash: $('damageFlash'), fps: $('fps'),
+      bigMap: $('bigMap'), shop: $('shop'), shopItems: $('shopItems'), reload: $('reloadTxt'),
+    };
+    this.mm = $('minimap').getContext('2d');
+    this.map = renderMapImage(1024);
+    this.moneyShown = 0; this.bigT = 0; this.flashA = 0; this.gpsT = 0; this.route = null;
+    this.starEls = [];
+    for (let i = 0; i < 5; i++) { const s = document.createElement('span'); s.textContent = '★'; this.el.stars.appendChild(s); this.starEls.push(s); }
+    const bm = $('bigMapCanvas');
+    bm.addEventListener('mousedown', (e) => {
+      const r = bm.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width * this.map.canvas.width, y = (e.clientY - r.top) / r.height * this.map.canvas.height;
+      if (e.button === 2) G.waypoint = null;
+      else G.waypoint = { x: x / this.map.scale - this.map.offset, z: y / this.map.scale - this.map.offset };
+      this.gpsT = 0; this.drawBigMap();
+    });
+    bm.addEventListener('contextmenu', (e) => e.preventDefault());
+    $('shopClose').addEventListener('click', () => this.closeShop());
+  }
+  show(v) { this.el.hud.classList.toggle('hidden', !v); }
+  objective(t) { this.el.objective.textContent = t || ''; this.el.objective.style.display = t ? 'block' : 'none'; }
+  timer(s) { if (s === null) { this.el.timer.style.display = 'none'; return; } this.el.timer.style.display = 'block'; this.el.timer.textContent = fmtTime(s); this.el.timer.classList.toggle('low', s < 15); }
+  notify(text, color = '#fff') {
+    const d = document.createElement('div'); d.className = 'note'; d.textContent = text; d.style.color = color;
+    this.el.notify.appendChild(d);
+    setTimeout(() => d.classList.add('out'), 2600);
+    setTimeout(() => d.remove(), 3200);
+    while (this.el.notify.children.length > 5) this.el.notify.firstChild.remove();
+  }
+  bigMessage(title, sub, color = '#fff', dur = 3, wide = false) {
+    this.el.bigTitle.textContent = title; this.el.bigTitle.style.color = color;
+    this.el.bigSub.textContent = sub || ''; this.el.big.classList.toggle('wide', wide);
+    this.el.big.classList.add('on'); this.bigT = dur;
+  }
+  showCarName(n) { this.el.carName.textContent = n; this.el.carName.classList.remove('fade'); void this.el.carName.offsetWidth; this.el.carName.classList.add('fade'); }
+  damageFlash(k) { this.flashA = Math.min(0.7, this.flashA + k * 0.6); }
+
+  openShop() {
+    G.uiOpen = true; releaseLock();
+    this.el.shop.classList.remove('hidden');
+    this.renderShop();
+  }
+  closeShop() { G.uiOpen = false; this.el.shop.classList.add('hidden'); requestLock(); }
+  renderShop() {
+    const P = G.player, box = this.el.shopItems; box.innerHTML = '';
+    $('shopCash').textContent = fmtMoney(P.money);
+    const items = [];
+    for (const id of ['pistol', 'smg', 'shotgun']) {
+      const w = WEAPONS[id], inv = P.inv[id];
+      if (!inv.owned) items.push({ label: w.name, desc: `Includes ${w.mag * 2} rounds`, price: w.price, buy: () => { inv.owned = true; inv.clip = w.mag; inv.ammo = w.mag; P.cur = id; } });
+      else items.push({ label: `${w.name} AMMO`, desc: `+${w.ammoPack} rounds (have ${inv.clip + inv.ammo})`, price: w.ammoPrice, buy: () => { inv.ammo += w.ammoPack; } });
+    }
+    items.push({ label: 'BODY ARMOR', desc: 'Absorbs damage', price: 300, buy: () => { P.armor = 100; }, disabled: P.armor >= 100 });
+    items.push({ label: 'FIRST AID', desc: 'Full health', price: 150, buy: () => { P.health = 100; }, disabled: P.health >= 100 });
+    for (const it of items) {
+      const row = document.createElement('div'); row.className = 'shopRow';
+      const can = P.money >= it.price && !it.disabled;
+      row.innerHTML = `<div><b>${it.label}</b><small>${it.desc}</small></div><button ${can ? '' : 'disabled'}>${fmtMoney(it.price)}</button>`;
+      row.querySelector('button').addEventListener('click', () => {
+        if (P.money < it.price) return;
+        P.addMoney(-it.price); it.buy(); G.audio && G.audio.cash(); this.renderShop();
+      });
+      box.appendChild(row);
+    }
+  }
+  openMap(on) {
+    this.el.bigMap.classList.toggle('hidden', !on);
+    if (on) this.drawBigMap();
+  }
+
+  update(dt) {
+    const P = G.player, el = this.el;
+    // money counter animates toward the real value
+    const diff = P.money - this.moneyShown;
+    this.moneyShown = Math.abs(diff) < 1 ? P.money : this.moneyShown + diff * Math.min(1, dt * 6);
+    el.money.textContent = fmtMoney(this.moneyShown);
+    // stars
+    const W = G.wanted, blink = (W.stars > 0 && !W.seen) || W.flashT > 0;
+    const on = !blink || Math.sin(G.time * 12) > -0.2;
+    this.starEls.forEach((s, i) => { s.className = i < W.stars ? (on ? 'on' : 'on dim') : ''; });
+    el.stars.classList.toggle('visible', W.stars > 0);
+    // bars
+    el.hp.style.width = clamp(P.health, 0, 100) + '%';
+    el.hp.classList.toggle('low', P.health < 30);
+    el.armor.style.width = clamp(P.armor, 0, 100) + '%';
+    el.armor.parentElement.style.opacity = P.armor > 0 ? 1 : 0.35;
+    // weapon
+    const w = WEAPONS[P.cur], inv = P.inv[P.cur];
+    el.weapon.textContent = w.name;
+    el.ammo.textContent = w.melee ? '' : `${inv.clip} / ${inv.ammo}`;
+    el.reload.style.display = P.reloadT > 0 ? 'block' : 'none';
+    // clock
+    const h = Math.floor(G.tod), m = Math.floor((G.tod - h) * 60);
+    el.clock.textContent = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    // speedometer
+    if (P.vehicle) { el.speedo.style.display = 'block'; el.speed.textContent = Math.round(P.vehicle.absSpeed * 3.6); }
+    else el.speedo.style.display = 'none';
+    // crosshair
+    el.crosshair.style.display = !P.vehicle && !P.dead && (P.cur !== 'fists') && (G.cam.aim > 0.3 || G.time - P.lastShot < 0.6) ? 'block' : (P.vehicle && P.cur !== 'fists' && G.time - P.lastShot < 0.6 ? 'block' : 'none');
+    // prompt & progress
+    el.prompt.textContent = G.prompt || ''; el.prompt.style.display = G.prompt ? 'block' : 'none';
+    if (G.hold) { el.progress.style.display = 'block'; el.progressFill.style.width = clamp(G.hold.t, 0, 1) * 100 + '%'; el.progressLabel.textContent = G.hold.label; }
+    else el.progress.style.display = 'none';
+    // big message
+    if (this.bigT > 0) { this.bigT -= dt; if (this.bigT <= 0) el.big.classList.remove('on'); }
+    // damage flash
+    this.flashA = Math.max(0, this.flashA - dt * 1.2);
+    el.flash.style.opacity = this.flashA + (P.health < 25 && !P.dead ? 0.15 + Math.sin(G.time * 5) * 0.08 : 0);
+    // gps route
+    this.gpsT -= dt;
+    const tgt = G.gps ? G.gps.pos : G.waypoint;
+    if (this.gpsT <= 0) {
+      this.gpsT = 0.5;
+      if (tgt) {
+        const pp = P.worldPos(), path = findPath(nearestNode(pp.x, pp.z), nearestNode(tgt.x, tgt.z));
+        this.route = [{ x: pp.x, z: pp.z }, ...path.map(nodePos), { x: tgt.x, z: tgt.z }];
+      } else this.route = null;
+    }
+    if (G.waypoint && Math.hypot(G.waypoint.x - P.worldPos().x, G.waypoint.z - P.worldPos().z) < 12) { G.waypoint = null; this.route = null; }
+    this.drawMinimap();
+  }
+
+  blips() {
+    const out = [];
+    for (const m of G.markers) if (m.visible && m.blip) out.push({ x: m.pos.x, z: m.pos.z, color: '#' + m.color.toString(16).padStart(6, '0'), icon: m.icon, edge: m.icon === '!' || m.icon === 'M' });
+    if (G.missions && G.missions.extraBlip) out.push({ x: G.missions.extraBlip.x, z: G.missions.extraBlip.z, color: '#2a7fa8', icon: '' });
+    const flash = Math.sin(G.time * 10) > 0;
+    for (const v of G.vehicles) if (v.isPolice && v.driver === 'cop' && v.siren) out.push({ x: v.pos.x, z: v.pos.z, color: flash ? '#ff3030' : '#3060ff', dot: 4 });
+    for (const p of G.peds) {
+      if (p.dead) continue;
+      if (p.isCop && G.wanted.stars > 0) out.push({ x: p.pos.x, z: p.pos.z, color: flash ? '#3060ff' : '#ff3030', dot: 2.5 });
+      else if (p.aggro && (p.kind === 'gang' || p.kind === 'guard')) out.push({ x: p.pos.x, z: p.pos.z, color: '#ff4040', dot: 2.5 });
+    }
+    if (G.heli && !G.heli.dead) out.push({ x: G.heli.pos.x, z: G.heli.pos.z, color: flash ? '#ff3030' : '#3060ff', dot: 5 });
+    if (G.waypoint) out.push({ x: G.waypoint.x, z: G.waypoint.z, color: '#d040ff', icon: 'W', edge: true });
+    const poi = G.world.poi;
+    out.push({ x: poi.hospital.x, z: poi.hospital.z, color: '#ff5050', icon: '+' });
+    out.push({ x: poi.police.x, z: poi.police.z, color: '#5080ff', icon: 'P' });
+    out.push({ x: poi.garage.x, z: poi.garage.z, color: '#cccccc', icon: 'L' });
+    return out;
+  }
+
+  drawMinimap() {
+    const ctx = this.mm, S = 220, R = S / 2, P = G.player, pp = P.worldPos(), M = this.map;
+    const speed = P.vehicle ? P.vehicle.absSpeed : 0;
+    const scale = 1.05 - Math.min(0.5, speed / 80);
+    const yaw = G.cam.yaw, rot = -Math.PI / 2 - Math.atan2(Math.cos(yaw), Math.sin(yaw));
+    ctx.clearRect(0, 0, S, S);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(R, R, R - 3, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = '#2a5d7c'; ctx.fillRect(0, 0, S, S);
+    ctx.translate(R, R); ctx.rotate(rot);
+    const k = scale / M.scale;
+    ctx.drawImage(M.canvas, -(pp.x + M.offset) * scale, -(pp.z + M.offset) * scale, M.canvas.width * k, M.canvas.height * k);
+    // GPS route
+    if (this.route) {
+      ctx.strokeStyle = G.gps ? '#ffd23f' : '#d040ff'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      this.route.forEach((p, i) => { const x = (p.x - pp.x) * scale, y = (p.z - pp.z) * scale; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    // wanted search area
+    const W = G.wanted;
+    if (W.stars > 0 && !W.seen) {
+      ctx.strokeStyle = Math.sin(G.time * 8) > 0 ? 'rgba(255,60,60,0.8)' : 'rgba(60,100,255,0.8)'; ctx.lineWidth = 2;
+      ctx.fillStyle = 'rgba(255,60,60,0.08)';
+      ctx.beginPath(); ctx.arc((W.lastSeen.x - pp.x) * scale, (W.lastSeen.z - pp.z) * scale, W.searchRadius * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+    // blips (upright)
+    const cr = Math.cos(rot), sr = Math.sin(rot);
+    const place = (x, z, edge) => {
+      let rx = (x - pp.x) * scale, rz = (z - pp.z) * scale;
+      let sx = rx * cr - rz * sr, sy = rx * sr + rz * cr;
+      const d = Math.hypot(sx, sy), max = R - 12;
+      if (d > max) { if (!edge) return null; sx = (sx / d) * max; sy = (sy / d) * max; }
+      return [R + sx, R + sy];
+    };
+    for (const b of this.blips()) {
+      const p = place(b.x, b.z, b.edge); if (!p) continue;
+      if (b.dot) { ctx.fillStyle = b.color; ctx.beginPath(); ctx.arc(p[0], p[1], b.dot, 0, 7); ctx.fill(); continue; }
+      ctx.fillStyle = b.color; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, 7); ctx.fill(); ctx.stroke();
+      if (b.icon) { ctx.fillStyle = '#111'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.icon, p[0], p[1] + 0.5); }
+    }
+    // north indicator
+    const n = place(pp.x, pp.z - 1000, true);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('N', n[0], n[1]);
+    // player arrow
+    const ang = Math.atan2(Math.cos(P.h), Math.sin(P.h)) + rot;
+    ctx.save(); ctx.translate(R, R); ctx.rotate(ang);
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(-6, 6); ctx.lineTo(-3, 0); ctx.lineTo(-6, -6); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(R, R, R - 3, 0, 7); ctx.stroke();
+  }
+
+  drawBigMap() {
+    const c = $('bigMapCanvas'), M = this.map;
+    const size = Math.floor(Math.min(innerWidth, innerHeight) * 0.86);
+    c.width = c.height = size; c.style.width = c.style.height = size + 'px';
+    const ctx = c.getContext('2d'), k = size / M.canvas.width;
+    ctx.drawImage(M.canvas, 0, 0, size, size);
+    const tx = (x) => (x + M.offset) * M.scale * k;
+    if (this.route) {
+      ctx.strokeStyle = G.gps ? '#ffd23f' : '#d040ff'; ctx.lineWidth = 3; ctx.beginPath();
+      this.route.forEach((p, i) => (i ? ctx.lineTo(tx(p.x), tx(p.z)) : ctx.moveTo(tx(p.x), tx(p.z)))); ctx.stroke();
+    }
+    for (const b of this.blips()) {
+      ctx.fillStyle = b.color;
+      if (b.dot) { ctx.beginPath(); ctx.arc(tx(b.x), tx(b.z), 3, 0, 7); ctx.fill(); continue; }
+      ctx.strokeStyle = '#000'; ctx.beginPath(); ctx.arc(tx(b.x), tx(b.z), 9, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#111'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.icon || '', tx(b.x), tx(b.z) + 0.5);
+    }
+    const P = G.player, pp = P.worldPos();
+    ctx.save(); ctx.translate(tx(pp.x), tx(pp.z)); ctx.rotate(Math.atan2(Math.cos(P.h), Math.sin(P.h)));
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, 7); ctx.lineTo(-3, 0); ctx.lineTo(-7, -7); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    // legend
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(8, 8, 190, 118);
+    ctx.font = '12px Arial'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    [['#ffd23f', 'M', 'Mission'], ['#ff4040', '$', 'Store robbery'], ['#ff4040', 'B', 'Bank vault'], ['#40ff80', 'G', 'Gun shop'], ['#40c0ff', 'S', 'Paint & Spray'], ['#ff5050', '+', 'Hospital']].forEach(([c2, ic, t], i) => {
+      const y = 22 + i * 17; ctx.fillStyle = c2; ctx.beginPath(); ctx.arc(22, y, 6, 0, 7); ctx.fill();
+      ctx.fillStyle = '#111'; ctx.textAlign = 'center'; ctx.fillText(ic, 22, y + 0.5); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(t, 36, y);
+    });
+  }
+}

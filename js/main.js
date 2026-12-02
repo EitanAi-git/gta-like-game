@@ -1,0 +1,267 @@
+// Entry point: renderer setup, menus, save/load, death/arrest handling and the main loop.
+import * as THREE from 'three';
+import { G } from './state.js';
+import { initInput, endFrame, keyPressed, requestLock, releaseLock, mouse } from './input.js';
+import { buildWorld, randomLaneSpot, groundHeight } from './world.js';
+import { Sky } from './sky.js';
+import { Particles } from './particles.js';
+import { initCombat, updateCombat } from './combat.js';
+import { Player, updateCamera } from './player.js';
+import { Vehicle, updateVehicles, manageTraffic, spawnTraffic } from './vehicle.js';
+import { updatePeds, spawnPed } from './peds.js';
+import { Wanted } from './police.js';
+import { Missions } from './missions.js';
+import { updatePickups } from './pickups.js';
+import { HUD } from './hud.js';
+import { GameAudio } from './audio.js';
+import { fmtMoney, pick } from './util.js';
+
+const SAVE_KEY = 'harborCityHustle_v1';
+const DAY_SECONDS = 16 * 60; // one in-game day lasts 16 real minutes
+const $ = (id) => document.getElementById(id);
+
+function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || null; } catch (e) { return null; } }
+function writeSave() {
+  try {
+    const P = G.player;
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: Math.floor(P.money), missionIndex: G.missions.index, inv: P.inv, cur: P.cur, tod: G.tod, quality: G.quality, settings: G.settings }));
+  } catch (e) { /* storage unavailable */ }
+}
+G.save = writeSave;
+
+// ---------- renderer ----------
+const canvas = $('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+G.maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 900);
+G.renderer = renderer; G.scene = scene; G.camera = camera;
+
+const saved = loadSave();
+if (saved) { if (saved.quality) G.quality = saved.quality; if (saved.settings) Object.assign(G.settings, saved.settings); }
+
+let resScale = 1;
+function basePR() { return G.quality === 'high' ? Math.min(devicePixelRatio, 1.5) : G.quality === 'medium' ? Math.min(devicePixelRatio, 1) : 0.75; }
+function resize() {
+  renderer.setPixelRatio(basePR() * resScale);
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  if (G.particles) G.particles.resize(innerHeight * renderer.getPixelRatio(), camera.fov);
+}
+addEventListener('resize', resize);
+
+function applyQuality(q) {
+  G.quality = q; resScale = 1;
+  if (G.sky) G.sky.setQuality(q);
+  camera.far = q === 'low' ? 430 : q === 'medium' ? 520 : 620; camera.updateProjectionMatrix();
+  resize();
+}
+
+// ---------- build the game ----------
+initInput(canvas);
+const sky = new Sky(scene, renderer); G.sky = sky;
+buildWorld(scene);
+G.particles = new Particles(scene);
+initCombat(scene);
+const poi = G.world.poi;
+const player = new Player(poi.safehouse.x, poi.safehouse.z + 3);
+G.player = player;
+player.h = Math.PI; G.cam.yaw = Math.PI;
+if (saved) {
+  player.money = saved.money ?? 500;
+  if (saved.inv) for (const k in saved.inv) Object.assign(player.inv[k], saved.inv[k]);
+  if (saved.cur && player.inv[saved.cur]?.owned) player.cur = saved.cur;
+  if (typeof saved.tod === 'number') G.tod = saved.tod;
+}
+G.wanted = new Wanted();
+G.hud = new HUD();
+G.audio = new GameAudio();
+G.audio.setVolume(G.settings.volume);
+G.missions = new Missions(saved || {});
+
+// parked cars
+const parkTypes = ['sedan', 'compact', 'muscle', 'sports', 'van', 'sedan', 'compact'];
+const spots = G.world.parkingSpots.filter((s, i) => s.police || i % 2 === 0).slice(0, 18);
+for (const s of spots) {
+  const v = new Vehicle(s.police ? 'police' : pick(parkTypes), s.x, s.z, s.h);
+  v.parked = true; G.vehicles.push(v);
+}
+// a ride right outside the safehouse
+const starter = new Vehicle('muscle', poi.safehouse.x - 6, poi.safehouse.z + 6, Math.PI / 2, 0x1f6fd1);
+starter.parked = true; G.vehicles.push(starter);
+// initial traffic & pedestrians
+for (let i = 0; i < 16; i++) { const s = randomLaneSpot(player.pos.x, player.pos.z, 25, 200); if (s && !G.vehicles.some((v) => v.pos.distanceTo(new THREE.Vector3(s.x, 0, s.z)) < 12)) spawnTraffic(s); }
+for (let i = 0; i < 25; i++) {
+  const x = player.pos.x + (Math.random() - 0.5) * 160, z = player.pos.z + (Math.random() - 0.5) * 160;
+  if (groundHeight(x, z) > 0) { const p = spawnPed('civ', x, z); if (p.pos.distanceTo(player.pos) < 4) p.remove(); }
+}
+applyQuality(G.quality);
+// headlights of the player's car (one persistent spotlight: no shader recompiles)
+const headlight = new THREE.SpotLight(0xfff1d6, 0, 55, 0.5, 0.75, 1.3);
+scene.add(headlight, headlight.target);
+function updateHeadlight() {
+  const v = player.vehicle;
+  if (!v || G.night < 0.15 || v.dead) { headlight.intensity = 0; return; }
+  const fx = Math.sin(v.h), fz = Math.cos(v.h);
+  headlight.position.set(v.pos.x + fx * v.T.len * 0.5, v.pos.y + 0.8, v.pos.z + fz * v.T.len * 0.5);
+  headlight.target.position.set(v.pos.x + fx * 25, 0, v.pos.z + fz * 25);
+  headlight.target.updateMatrixWorld();
+  headlight.intensity = 70 * G.night;
+}
+
+// ---------- menus ----------
+const menu = $('menu'), pause = $('pause');
+function setupSettings(root) {
+  const q = root.querySelector('.q-quality'), s = root.querySelector('.q-sens'), inv = root.querySelector('.q-invert'), vol = root.querySelector('.q-vol'), fps = root.querySelector('.q-fps');
+  q.value = G.quality; s.value = G.settings.sens; inv.checked = G.settings.invertY; vol.value = G.settings.volume; fps.checked = !!G.settings.fps;
+  q.onchange = () => { applyQuality(q.value); writeSave(); };
+  s.oninput = () => { G.settings.sens = +s.value; };
+  inv.onchange = () => { G.settings.invertY = inv.checked; };
+  vol.oninput = () => { G.settings.volume = +vol.value; G.audio.setVolume(+vol.value); };
+  fps.onchange = () => { G.settings.fps = fps.checked; $('fps').style.display = fps.checked ? 'block' : 'none'; };
+}
+setupSettings(menu); setupSettings(pause);
+$('fps').style.display = G.settings.fps ? 'block' : 'none';
+$('btnPlay').textContent = saved ? 'CONTINUE' : 'PLAY';
+$('btnNew').style.display = saved ? 'inline-block' : 'none';
+$('missionProgress').textContent = saved ? `Missions completed: ${Math.min(saved.missionIndex || 0, G.missions.missionCount)} / ${G.missions.missionCount} · ${fmtMoney(saved.money || 0)}` : '';
+function startGame() {
+  G.audio.init();
+  menu.classList.add('hidden');
+  G.hud.show(true);
+  G.started = true; G.paused = false;
+  requestLock();
+  if (!G.missions.index && !G.missions.active) {
+    setTimeout(() => G.hud.bigMessage('HARBOR CITY', 'Walk into the yellow marker at the Den to start your first job.', '#ffd23f', 5, true), 400);
+  }
+}
+$('btnPlay').onclick = startGame;
+$('btnNew').onclick = () => { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } location.reload(); };
+function setPaused(p) {
+  if (!G.started) return;
+  G.paused = p;
+  pause.classList.toggle('hidden', !p);
+  if (p) { releaseLock(); writeSave(); } else { requestLock(); }
+}
+G.onUnlock = () => { if (!G.mapOpen) setPaused(true); };
+$('btnResume').onclick = () => setPaused(false);
+$('btnSave').onclick = () => { writeSave(); G.hud.notify('Game saved', '#9fd0ff'); $('btnSave').textContent = 'SAVED ✓'; setTimeout(() => ($('btnSave').textContent = 'SAVE GAME'), 1200); };
+$('btnQuit').onclick = () => { writeSave(); location.reload(); };
+function toggleMap(on) {
+  G.mapOpen = on; G.paused = on; G.uiOpen = on;
+  G.hud.openMap(on);
+  if (on) releaseLock(); else requestLock();
+}
+
+// ---------- death & arrest ----------
+let deathT = 0, deathKind = null;
+G.onWasted = () => {
+  if (player.dead) return;
+  if (player.vehicle) player.exitVehicle(true);
+  player.dead = true; player.char.setDead(true); deathT = 4.5; deathKind = 'wasted';
+  G.hud.bigMessage('WASTED', '', '#d42c2c', 4.2);
+  G.audio.wasted();
+};
+G.onBusted = () => {
+  if (player.dead) return;
+  if (player.vehicle) player.exitVehicle(true);
+  player.dead = true; deathT = 4; deathKind = 'busted';
+  G.hud.bigMessage('BUSTED', '', '#4f8cff', 3.8);
+  G.audio.wasted();
+};
+function respawnAfterDeath() {
+  const wasted = deathKind === 'wasted';
+  const fee = wasted ? Math.min(player.money, 200 + Math.floor(player.money * 0.05)) : Math.min(player.money, 300 + Math.floor(player.money * 0.1));
+  player.addMoney(-fee);
+  const spot = wasted ? poi.hospital : poi.police;
+  player.respawn({ x: spot.x, z: spot.z + 2 });
+  if (!wasted) { for (const k of ['smg', 'shotgun']) { player.inv[k].ammo = Math.floor(player.inv[k].ammo / 2); } }
+  G.wanted.clear();
+  for (const p of G.peds) if (p.isCop || p.aggro) p.remove();
+  for (const v of G.vehicles) if (v.isPolice && (v.ai || v.crew)) v.remove();
+  G.vehicles = G.vehicles.filter((v) => !v.removed);
+  if (G.heli) G.heli.remove();
+  G.cam.yaw = Math.PI; G.cam.pitch = 0.25;
+  if (G.missions.active) G.missions.fail(wasted ? 'You died.' : 'You got busted.');
+  G.hud.notify(`${wasted ? 'Hospital bill' : 'Bail'}: -${fmtMoney(fee)}`, '#ff8080');
+  deathKind = null;
+  writeSave();
+}
+
+// ---------- main loop ----------
+const clock = new THREE.Clock();
+let fpsAcc = 0, fpsN = 0, slowT = 0, fastT = 0, saveT = 0, menuT = 0;
+const P0 = new THREE.Vector3();
+function frame() {
+  requestAnimationFrame(frame);
+  const raw = clock.getDelta();
+  let dt = Math.min(raw, 0.05);
+  // fps + dynamic resolution to keep it smooth
+  fpsAcc += raw; fpsN++;
+  if (fpsAcc > 0.5) {
+    const fps = fpsN / fpsAcc; $('fps').textContent = Math.round(fps) + ' FPS';
+    if (G.started && !G.paused) {
+      if (fps < 45) { slowT += fpsAcc; fastT = 0; } else if (fps > 58) { fastT += fpsAcc; slowT = 0; } else { slowT = fastT = 0; }
+      if (slowT > 2 && resScale > 0.6) { resScale = Math.max(0.6, resScale - 0.1); resize(); slowT = 0; }
+      if (fastT > 6 && resScale < 1) { resScale = Math.min(1, resScale + 0.1); resize(); fastT = 0; }
+    }
+    fpsAcc = 0; fpsN = 0;
+  }
+
+  if (!G.started) { // attract mode: slow orbit over the city
+    menuT += dt;
+    const a = menuT * 0.05;
+    camera.position.set(Math.cos(a) * 220, 120, Math.sin(a) * 220); camera.lookAt(0, 20, 0);
+    sky.update(dt, P0);
+    for (const v of G.vehicles) v.updateVisual(dt);
+    renderer.render(scene, camera);
+    endFrame();
+    return;
+  }
+  if (keyPressed('KeyM') && (G.mapOpen || (!G.uiOpen && !G.paused))) toggleMap(!G.mapOpen);
+  if (G.mapOpen && keyPressed('Escape')) toggleMap(false);
+  if (!G.paused && keyPressed('KeyP')) setPaused(true);
+  if (G.uiOpen && !G.mapOpen && keyPressed('Escape')) G.hud.closeShop();
+  if (G.paused) { renderer.render(scene, camera); endFrame(); return; }
+
+  if (player.dead) { dt *= 0.45; deathT -= raw; if (deathT <= 0 && deathKind) respawnAfterDeath(); }
+  G.time += dt;
+  G.tod = (G.tod + (dt * 24) / DAY_SECONDS) % 24;
+  G.prompt = null; G.hold = null;
+
+  player.update(dt);
+  updateVehicles(dt);
+  manageTraffic(dt);
+  updatePeds(dt);
+  G.wanted.update(dt);
+  G.missions.update(dt);
+  updatePickups(dt);
+  if (!G.prompt && !player.vehicle && !player.dead) {
+    for (const v of G.vehicles) {
+      if (v.dead || v.removed) continue;
+      const l = v.toLocal(player.pos.x, player.pos.z);
+      if (Math.abs(l.lx) < v.T.wid / 2 + 1.6 && Math.abs(l.lz) < v.T.len / 2 + 1.2) { G.prompt = `Press F to ${v.driver ? 'jack' : 'enter'} the ${v.T.name}`; break; }
+    }
+  }
+  updateCamera(dt);
+  updateHeadlight();
+  sky.update(dt, player.worldPos());
+  G.particles.update(dt);
+  updateCombat(dt);
+  G.audio.update(dt);
+  G.hud.update(dt);
+  renderer.render(scene, camera);
+  endFrame();
+  saveT += dt; if (saveT > 20) { saveT = 0; writeSave(); }
+}
+$('loading').classList.add('hidden');
+menu.classList.remove('hidden');
+frame();
+addEventListener('beforeunload', () => { if (G.started) writeSave(); });
+// expose for debugging in the console
+window.G = G;

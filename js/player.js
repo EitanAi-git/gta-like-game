@@ -1,0 +1,297 @@
+// Player: on-foot movement, weapons, entering/exiting vehicles, driving, and the third-person camera.
+import * as THREE from 'three';
+import { G } from './state.js';
+import { Character } from './character.js';
+import { key, keyPressed, mouse } from './input.js';
+import { clamp, damp, dampAngle, lerp, wrapAngle } from './util.js';
+import { collideCircle, groundHeight, rayBuildings } from './world.js';
+import { WEAPONS, WEAPON_ORDER, raycast, applyHit, tracer, muzzleFlash, crime } from './combat.js';
+import { spawnPed, scareNear } from './peds.js';
+import { spawnPickup } from './pickups.js';
+
+const _v = new THREE.Vector3(), _d = new THREE.Vector3();
+
+export class Player {
+  constructor(x, z) {
+    this.char = new Character({ skin: 0xd9a47c, shirt: 0xf3f3f3, pants: 0x2b3a55, hair: 0x1b1b1b });
+    G.scene.add(this.char.root);
+    this.pos = new THREE.Vector3(x, groundHeight(x, z), z);
+    this.h = 0; this.vx = 0; this.vz = 0; this.vy = 0; this.onGround = true;
+    this.health = 100; this.armor = 0; this.money = 500; this.dead = false;
+    this.vehicle = null; this.stunT = 0; this.cool = 0; this.reloadT = 0; this.moveSpeed = 0;
+    this.inv = { fists: { owned: true }, pistol: { owned: true, ammo: 48, clip: 12 }, smg: { owned: false, ammo: 0, clip: 0 }, shotgun: { owned: false, ammo: 0, clip: 0 } };
+    this.cur = 'pistol'; this.lastShot = -10; this.shotCops = false; this.regenT = 0;
+  }
+  worldPos() { return this.vehicle ? this.vehicle.pos : this.pos; }
+  addMoney(n) { this.money = Math.max(0, this.money + n); }
+  takeDamage(dmg, src) {
+    if (this.dead || G.godMode) return;
+    if (this.armor > 0) { const a = Math.min(this.armor, dmg * 0.7); this.armor -= a; dmg -= a; }
+    this.health -= dmg; this.regenT = 6;
+    G.hud.damageFlash(Math.min(1, dmg / 30));
+    if (this.health <= 0) { this.health = 0; G.onWasted && G.onWasted(); }
+  }
+  knockdown(from, k) {
+    if (this.vehicle || this.dead) return;
+    this.stunT = 0.8 + k; const dx = this.pos.x - from.x, dz = this.pos.z - from.z, d = Math.hypot(dx, dz) || 1;
+    this.vx = (dx / d) * 8 * k; this.vz = (dz / d) * 8 * k; this.vy = 4 * k; this.onGround = false;
+  }
+  respawn(p) {
+    if (this.vehicle) this.exitVehicle(true);
+    this.dead = false; this.health = 100; this.armor = 0; this.stunT = 0;
+    this.pos.set(p.x, groundHeight(p.x, p.z), p.z); this.vx = this.vz = this.vy = 0;
+    this.char.root.visible = true; this.char.setDead(false);
+    this.shotCops = false;
+  }
+  weaponList() { return WEAPON_ORDER.filter((w) => this.inv[w].owned); }
+  switchWeapon(dir) {
+    const list = this.weaponList(); let i = list.indexOf(this.cur);
+    i = (i + dir + list.length) % list.length; this.cur = list[i]; this.reloadT = 0;
+  }
+  muzzlePos() {
+    const b = this.vehicle ? this.vehicle.pos : this.pos;
+    const fx = Math.sin(this.h), fz = Math.cos(this.h), rx = -fz, rz = fx;
+    if (this.vehicle) { const cf = new THREE.Vector3(); G.camera.getWorldDirection(cf); return new THREE.Vector3(b.x + cf.x * 1.2, b.y + 1.5, b.z + cf.z * 1.2); }
+    return new THREE.Vector3(b.x + fx * 0.75 + rx * 0.3, b.y + 1.42, b.z + fz * 0.75 + rz * 0.3);
+  }
+  reload() {
+    const inv = this.inv[this.cur], w = WEAPONS[this.cur];
+    if (!w.mag || inv.clip >= w.mag || inv.ammo <= 0 || this.reloadT > 0) return;
+    this.reloadT = 1.1; G.audio && G.audio.reload();
+  }
+  fire() {
+    const w = WEAPONS[this.cur], inv = this.inv[this.cur];
+    if (w.melee) {
+      if (this.vehicle) return;
+      this.char.punch(); this.cool = w.rate; this.h = G.cam.yaw;
+      const fx = Math.sin(this.h), fz = Math.cos(this.h);
+      for (const p of G.peds) {
+        if (p.dead || p.removed) continue;
+        const dx = p.pos.x - this.pos.x, dz = p.pos.z - this.pos.z, d = Math.hypot(dx, dz);
+        if (d < 1.7 && (dx * fx + dz * fz) / (d || 1) > 0.5) {
+          const fl = d < 1.7 && Math.random() < 0.25 ? new THREE.Vector3(fx * 3, 2.5, fz * 3) : null;
+          p.takeDamage(w.dmg, 'player', new THREE.Vector3(fx, 0, fz), fl ? { fling: fl } : {});
+          if (p.money > 0 && Math.random() < 0.3) { spawnPickup('cash', p.pos.x, p.pos.z, p.money); p.money = 0; }
+          G.audio && G.audio.punch(p.pos);
+          break;
+        }
+      }
+      return;
+    }
+    if (this.reloadT > 0) return;
+    if (inv.clip <= 0) { if (inv.ammo > 0) this.reload(); else { G.audio && G.audio.click(); this.cool = 0.3; } return; }
+    inv.clip--; this.cool = w.rate; this.lastShot = G.time;
+    if (!this.vehicle) this.h = G.cam.yaw;
+    const cam = G.camera, o = cam.position.clone(); cam.getWorldDirection(_d);
+    const muzzle = this.muzzlePos();
+    const minT = this.vehicle ? 0.5 : G.cam.dist * 0.85;
+    for (let k = 0; k < (w.pellets || 1); k++) {
+      const s = w.spread * (this.vehicle ? 2 : 1) * (1 + (this.moveSpeed > 3 ? 1 : 0));
+      const dir = _d.clone().add(new THREE.Vector3((Math.random() - 0.5) * s * 2, (Math.random() - 0.5) * s * 2, (Math.random() - 0.5) * s * 2)).normalize();
+      const hit = raycast(o, dir, w.range, { minT, ignoreVehicle: this.vehicle });
+      tracer(muzzle, hit.point);
+      applyHit(hit, w.dmg, dir, 'player');
+    }
+    muzzleFlash(muzzle);
+    G.audio && G.audio.gun(this.cur, null);
+    crime('shot', this.pos);
+    scareNear(this.worldPos(), 45);
+    G.cam.pitch -= w.recoil; G.cam.shake = Math.min(0.4, G.cam.shake + w.recoil * 2);
+    if (inv.clip <= 0 && inv.ammo > 0) this.reload();
+  }
+  tryEnterVehicle() {
+    let best = null, bd = 2.2;
+    for (const v of G.vehicles) {
+      if (v.dead || v.removed || v.burning) continue;
+      const l = v.toLocal(this.pos.x, this.pos.z);
+      const d = Math.hypot(Math.max(0, Math.abs(l.lx) - v.T.wid / 2), Math.max(0, Math.abs(l.lz) - v.T.len / 2));
+      if (d < bd) { bd = d; best = v; }
+    }
+    if (!best) return false;
+    const v = best;
+    if (v.absSpeed > 9) return false;
+    if (v.driver === 'npc' || v.driver === 'cop') {
+      const left = { x: Math.cos(v.h), z: -Math.sin(v.h) };
+      const dx = v.pos.x + left.x * (v.T.wid / 2 + 0.8), dz = v.pos.z + left.z * (v.T.wid / 2 + 0.8);
+      const p = spawnPed(v.driver === 'cop' ? (v.type === 'swat' ? 'swat' : 'cop') : 'civ', dx, dz);
+      if (v.driver === 'cop') { p.state = 'combat'; p.aggro = true; crime('carjackCop', v.pos); }
+      else { p.flee(this.pos); crime('carjack', v.pos); }
+      G.stats.carsStolen++;
+    }
+    if (v.crew) v.crew = null;
+    v.driver = 'player'; v.ai = null; v.parked = false; v.siren = false;
+    this.vehicle = v; this.char.root.visible = false;
+    G.hud.showCarName(v.T.name);
+    G.audio && G.audio.door();
+    G.cam.lastMouse = -10;
+    return true;
+  }
+  exitVehicle(force = false) {
+    const v = this.vehicle; if (!v) return;
+    if (!force && v.absSpeed > 12) return;
+    const left = { x: Math.cos(v.h), z: -Math.sin(v.h) };
+    let placed = null;
+    for (const side of [1, -1, 0]) {
+      const off = side === 0 ? { x: Math.sin(v.h) * (v.T.len / 2 + 1), z: Math.cos(v.h) * (v.T.len / 2 + 1) } : { x: left.x * side * (v.T.wid / 2 + 0.75), z: left.z * side * (v.T.wid / 2 + 0.75) };
+      const p = { x: v.pos.x + off.x, z: v.pos.z + off.z }, ox = p.x, oz = p.z;
+      collideCircle(p, 0.35, 0);
+      if (Math.hypot(p.x - ox, p.z - oz) < 0.2) { placed = p; break; }
+    }
+    if (!placed) placed = { x: v.pos.x + left.x * (v.T.wid / 2 + 0.75), z: v.pos.z + left.z * (v.T.wid / 2 + 0.75) };
+    this.pos.set(placed.x, groundHeight(placed.x, placed.z), placed.z);
+    this.h = v.h; this.vx = v.vx * 0.3; this.vz = v.vz * 0.3;
+    v.driver = null; v.ctrl.throttle = 0; v.ctrl.steer = 0; v.ctrl.handbrake = true;
+    this.vehicle = null; this.char.root.visible = true;
+    G.audio && G.audio.door();
+  }
+
+  update(dt) {
+    if (this.dead) return;
+    this.cool -= dt;
+    // regen to 50% when not hurt recently
+    this.regenT -= dt;
+    if (this.regenT <= 0 && this.health < 50) this.health = Math.min(50, this.health + dt * 2);
+    if (this.reloadT > 0) {
+      this.reloadT -= dt;
+      if (this.reloadT <= 0) { const inv = this.inv[this.cur], w = WEAPONS[this.cur]; const take = Math.min(w.mag - inv.clip, inv.ammo); inv.clip += take; inv.ammo -= take; }
+    }
+    // weapon select
+    for (let i = 0; i < 4; i++) if (keyPressed('Digit' + (i + 1)) && this.inv[WEAPON_ORDER[i]].owned) { this.cur = WEAPON_ORDER[i]; this.reloadT = 0; }
+    if (keyPressed('KeyQ')) this.switchWeapon(1);
+    if (mouse.wheel && !this.vehicle) this.switchWeapon(mouse.wheel > 0 ? 1 : -1);
+    if (keyPressed('KeyR')) this.reload();
+
+    if (this.vehicle) this.updateDriving(dt);
+    else this.updateOnFoot(dt);
+
+    // shooting
+    const w = WEAPONS[this.cur];
+    const trigger = w.auto ? mouse.left : mouse.leftPressed;
+    const canShootFromCar = !this.vehicle || (this.cur === 'pistol' || this.cur === 'smg');
+    if (trigger && this.cool <= 0 && this.stunT <= 0 && canShootFromCar && !G.uiOpen) this.fire();
+  }
+
+  updateDriving(dt) {
+    const v = this.vehicle;
+    if (v.dead) { this.exitVehicle(true); return; }
+    const c = v.ctrl;
+    c.throttle = (key('KeyW') || key('ArrowUp') ? 1 : 0) - (key('KeyS') || key('ArrowDown') ? 1 : 0);
+    c.steer = (key('KeyA') || key('ArrowLeft') ? 1 : 0) - (key('KeyD') || key('ArrowRight') ? 1 : 0);
+    c.handbrake = key('Space');
+    if (keyPressed('KeyH')) G.audio && G.audio.horn(v.pos, 1);
+    if (keyPressed('KeyF') || keyPressed('Enter')) this.exitVehicle();
+    this.pos.copy(v.pos); this.h = v.h; this.moveSpeed = v.absSpeed;
+    this.char.root.position.copy(v.pos);
+  }
+
+  updateOnFoot(dt) {
+    const cam = G.cam;
+    let mx = (key('KeyD') || key('ArrowRight') ? 1 : 0) - (key('KeyA') || key('ArrowLeft') ? 1 : 0);
+    let mz = (key('KeyW') || key('ArrowUp') ? 1 : 0) - (key('KeyS') || key('ArrowDown') ? 1 : 0);
+    if (this.stunT > 0) { mx = mz = 0; this.stunT -= dt; }
+    const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw), rx = -fz, rz = fx;
+    let wx = fx * mz + rx * mx, wz = fz * mz + rz * mx;
+    const l = Math.hypot(wx, wz); if (l > 0) { wx /= l; wz /= l; }
+    const aiming = mouse.right && this.cur !== 'fists';
+    const sprint = key('ShiftLeft') || key('ShiftRight');
+    const speed = aiming ? 2.6 : sprint ? 7.4 : 4.6;
+    const resp = this.onGround ? 12 : 2;
+    if (this.stunT <= 0) { this.vx = damp(this.vx, wx * speed, resp, dt); this.vz = damp(this.vz, wz * speed, resp, dt); }
+    else { this.vx = damp(this.vx, 0, 3, dt); this.vz = damp(this.vz, 0, 3, dt); }
+    this.pos.x += this.vx * dt; this.pos.z += this.vz * dt;
+    this.moveSpeed = Math.hypot(this.vx, this.vz);
+    const recentlyShot = G.time - this.lastShot < 0.6;
+    if (aiming || recentlyShot) this.h = dampAngle(this.h, cam.yaw, 20, dt);
+    else if (l > 0 && this.stunT <= 0) this.h = dampAngle(this.h, Math.atan2(wx, wz), 12, dt);
+    // jump / gravity
+    const gy = groundHeight(this.pos.x, this.pos.z);
+    if (this.onGround && keyPressed('Space') && this.stunT <= 0) { this.vy = 5.6; this.onGround = false; }
+    this.vy -= 18 * dt; this.pos.y += this.vy * dt;
+    if (this.pos.y <= gy) { this.pos.y = gy; this.vy = 0; this.onGround = true; }
+    else if (this.onGround && this.pos.y - gy < 0.25) this.pos.y = gy;
+    // collisions with buildings and vehicles
+    collideCircle(this.pos, 0.35, this.pos.y);
+    for (const v of G.vehicles) {
+      if (v.removed) continue;
+      const reach = v.T.len / 2 + 1;
+      if (Math.abs(v.pos.x - this.pos.x) > reach || Math.abs(v.pos.z - this.pos.z) > reach) continue;
+      if (this.pos.y > v.pos.y + v.T.hgt) continue;
+      const lo = v.toLocal(this.pos.x, this.pos.z), hw = v.T.wid / 2 + 0.35, hl = v.T.len / 2 + 0.35;
+      if (Math.abs(lo.lx) >= hw || Math.abs(lo.lz) >= hl) continue;
+      const sp = v.absSpeed;
+      if (sp > 5 && v.driver !== 'player') {
+        this.takeDamage(Math.min(70, sp * 3), 'npc');
+        this.knockdown(v.pos, Math.min(1, sp / 15));
+        this.vx += v.vx * 0.8; this.vz += v.vz * 0.8;
+      }
+      const s = Math.sin(v.h), c = Math.cos(v.h), px = hw - Math.abs(lo.lx), pz = hl - Math.abs(lo.lz);
+      let nlx = 0, nlz = 0;
+      if (px < pz) nlx = Math.sign(lo.lx) * px; else nlz = Math.sign(lo.lz) * pz;
+      this.pos.x += nlx * c + nlz * s; this.pos.z += -nlx * s + nlz * c;
+    }
+    // enter vehicle
+    if ((keyPressed('KeyF') || keyPressed('Enter')) && this.stunT <= 0) this.tryEnterVehicle();
+    // visuals
+    const r = this.char.root;
+    r.position.copy(this.pos); r.rotation.y = this.h;
+    if (this.stunT > 0) this.char.setDead(true);
+    else {
+      if (this.char.body.rotation.x !== 0) this.char.setDead(false);
+      const w = WEAPONS[this.cur];
+      this.char.setWeaponVisible(this.cur !== 'fists', !!w.twoHand);
+      this.char.animate(dt, this.onGround ? this.moveSpeed : 0, (aiming || recentlyShot) && this.cur !== 'fists', !!w.twoHand);
+      if (!this.onGround) { this.char.legL.rotation.x = -0.5; this.char.legR.rotation.x = 0.3; }
+    }
+  }
+}
+
+// ----- third-person camera -----
+const pivot = new THREE.Vector3(), fwd = new THREE.Vector3(), back = new THREE.Vector3(), look = new THREE.Vector3();
+export function updateCamera(dt) {
+  const c = G.cam, P = G.player, cam = G.camera;
+  if (!G.uiOpen) {
+    const sens = 0.0022 * G.settings.sens;
+    c.yaw -= mouse.dx * sens;
+    c.pitch += mouse.dy * sens * (G.settings.invertY ? -1 : 1);
+    if (mouse.dx || mouse.dy) c.lastMouse = G.time;
+    if (keyPressed('KeyV')) c.mode = (c.mode + 1) % 3;
+    if (P.vehicle && mouse.wheel) c.mode = clamp(c.mode + Math.sign(mouse.wheel), 0, 2);
+  }
+  c.pitch = clamp(c.pitch, -0.7, 1.25);
+  const v = P.vehicle;
+  const aiming = !v && !P.dead && mouse.right && P.cur !== 'fists';
+  c.aim = damp(c.aim, aiming ? 1 : 0, 12, dt);
+  let dist;
+  if (v) {
+    pivot.set(v.pos.x, v.pos.y + v.T.hgt + 0.45, v.pos.z);
+    dist = [0.7, 1, 1.45][c.mode] * (4.2 + v.T.len);
+    if (G.time - c.lastMouse > 1.3 && Math.abs(v.speed) > 2) {
+      c.yaw = dampAngle(c.yaw, v.speed > 0 ? v.h : v.h, 2.6, dt);
+      c.pitch = damp(c.pitch, 0.2, 2, dt);
+    }
+  } else {
+    const rx = -Math.cos(c.yaw), rz = Math.sin(c.yaw), sh = 0.4 + c.aim * 0.3;
+    const py = P.dead || P.stunT > 0 ? 0.6 : 1.55;
+    pivot.set(P.pos.x + rx * sh, P.pos.y + py, P.pos.z + rz * sh);
+    dist = lerp([2.4, 3.4, 5][c.mode], 1.5, c.aim);
+  }
+  const cp = Math.cos(c.pitch);
+  fwd.set(Math.sin(c.yaw) * cp, -Math.sin(c.pitch), Math.cos(c.yaw) * cp);
+  back.copy(fwd).negate();
+  const t = rayBuildings(pivot, back, dist + 0.3);
+  const d = Math.max(0.5, Math.min(dist, t - 0.3));
+  c.dist = d < c.dist ? d : damp(c.dist, d, 5, dt);
+  cam.position.copy(pivot).addScaledVector(back, c.dist);
+  if (!v && !P.dead) P.char.root.visible = c.dist > 0.8; // hide the player when the camera is pushed into them
+  const gy = groundHeight(cam.position.x, cam.position.z) + 0.25;
+  if (cam.position.y < gy) cam.position.y = gy;
+  look.copy(pivot).add(fwd);
+  if (c.shake > 0) {
+    const s = c.shake * 0.25;
+    cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; cam.position.z += (Math.random() - 0.5) * s;
+    c.shake = Math.max(0, c.shake - dt * 2.5);
+  }
+  cam.lookAt(look);
+  const fov = v ? 70 + Math.min(22, Math.abs(v.speed) * 0.35) : lerp(72, 50, c.aim);
+  if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = damp(cam.fov, fov, 6, dt); cam.updateProjectionMatrix(); }
+}
