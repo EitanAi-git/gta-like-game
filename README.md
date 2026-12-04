@@ -89,7 +89,12 @@ Press **J** (or the PHONE button) to open your phone:
 - **Businesses**: a car wash ($40k), warehouse ($90k) or nightclub ($180k) earns money every in-game hour into a safe. Gangs may raid it, and you have 100 seconds to defend it.
 
 ### Mobile
-On a phone or tablet, the game shows touch controls automatically:
+On a phone or tablet, the game shows touch controls automatically. Buttons are labelled with their keyboard keys (F, E, Q, R, SPACE…, FIRE stays FIRE); switch to word labels in the editor.
+- **Customize Controls** (pause menu or main menu): drag any button or the joystick, resize buttons, set opacity, and edit on-foot and in-car layouts separately. Saved on the device.
+- **Aim lock**: quick-tap the aim button (RMB) to lock aiming on; tap again to unlock. Holding it aims temporarily.
+- **iPhone fullscreen**: Safari on iPhone can't make web pages fullscreen. Use **Share → Add to Home Screen** and open the game from the icon to play fullscreen; the game shows this tip once. Android goes fullscreen and locks landscape automatically.
+
+The controls are:
 - a joystick to walk and drive
 - drag on the right side to look around
 - buttons for fire, aim, jump/brake, car, interact, weapon and reload
