@@ -13,7 +13,7 @@ import { Wanted } from './police.js';
 import { Missions } from './missions.js';
 import { Careers } from './careers.js';
 import { Hustles } from './hustles.js';
-import { initTouch, isTouch, updateTouch } from './touch.js';
+import { initTouch, isTouch, updateTouch, openEditor, isIOS, isStandalone } from './touch.js';
 import { updatePickups } from './pickups.js';
 import { HUD } from './hud.js';
 import { GameAudio } from './audio.js';
@@ -69,7 +69,7 @@ function applyQuality(q) {
 
 // ---------- build the game ----------
 initInput(canvas);
-initTouch();
+try { initTouch(); } catch (e) { console.error('touch controls failed to start', e); } // never block the game
 const sky = new Sky(scene, renderer); G.sky = sky;
 buildWorld(scene);
 G.particles = new Particles(scene);
@@ -135,7 +135,16 @@ $('btnNew').style.display = saved ? 'inline-block' : 'none';
 $('missionProgress').textContent = saved ? `Missions completed: ${Math.min(saved.missionIndex || 0, G.missions.missionCount)} / ${G.missions.missionCount} · ${fmtMoney(saved.money || 0)}` : '';
 function startGame() {
   G.audio.init();
-  if (G.touch) { try { const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not allowed */ } }
+  if (G.touch && !isStandalone()) {
+    // Android & iPad: real fullscreen + landscape lock. iPhone Safari has no fullscreen API for pages
+    // (Add to Home Screen gives a fullscreen app instead - see the tip shown on the menu).
+    const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+    try {
+      const r = req && req.call(el, { navigationUI: 'hide' });
+      const lock = () => { try { const o = screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); if (o && o.catch) o.catch(() => {}); } catch (e) { /* not supported */ } };
+      if (r && r.then) r.then(lock).catch(() => {}); else lock();
+    } catch (e) { /* not allowed */ }
+  }
   menu.classList.add('hidden');
   G.hud.show(true);
   G.started = true; G.paused = false;
@@ -156,6 +165,23 @@ function setPaused(p) {
   if (p) { releaseLock(); writeSave(); } else { requestLock(); }
 }
 G.onUnlock = () => { if (!G.mapOpen) setPaused(true); };
+// ---------- touch controls editor & iPhone fullscreen tip ----------
+let editorFrom = null;
+const openCustomize = (from) => {
+  if (justOpened()) return;
+  editorFrom = from;
+  (from === 'pause' ? pause : menu).classList.add('hidden');
+  openEditor();
+};
+$('btnCustomize').onclick = () => openCustomize('pause');
+$('btnCustomize2').onclick = () => openCustomize('menu');
+G.onTouchEditorClosed = () => { markOpened(); (editorFrom === 'pause' ? pause : menu).classList.remove('hidden'); };
+const iosTip = $('iosTip');
+const showIosTip = () => { markOpened(); iosTip.classList.remove('hidden'); };
+$('iosTipOk').onclick = () => { if (justOpened()) return; iosTip.classList.add('hidden'); try { localStorage.setItem('hch_iosTip', '1'); } catch (e) { /* ignore */ } };
+$('btnIosTip').onclick = () => showIosTip();
+if (isIOS && G.touch && !isStandalone()) { let seen = null; try { seen = localStorage.getItem('hch_iosTip'); } catch (e) { /* ignore */ } if (!seen) setTimeout(showIosTip, 600); }
+if (isStandalone()) document.body.classList.add('standalone');
 $('btnResume').onclick = () => { if (!justOpened()) setPaused(false); };
 $('btnSave').onclick = () => { if (justOpened()) return; writeSave(); G.hud.notify('Game saved', '#9fd0ff'); $('btnSave').textContent = 'SAVED ✓'; setTimeout(() => ($('btnSave').textContent = 'SAVE GAME'), 1200); };
 $('btnQuit').onclick = () => { if (justOpened()) return; writeSave(); location.reload(); };
@@ -242,7 +268,7 @@ function frame() {
   if (!G.paused && keyPressed('KeyP') && performance.now() - resumedAt > 800) setPaused(true);
   if (G.uiOpen && !G.mapOpen && keyPressed('Escape')) G.hud.closeMenu();
   if (keyPressed('KeyC') && !G.uiOpen && !G.paused && !player.dead) G.careers.carMenu();
-  if (G.paused || G.hud.menuBuild) { updateTouch(); renderer.render(scene, camera); endFrame(); return; }
+  if (G.paused || G.hud.menuBuild) { try { updateTouch(); } catch (e) { /* keep running */ } renderer.render(scene, camera); endFrame(); return; }
 
   if (player.dead) { dt *= 0.45; deathT -= raw; if (deathT <= 0 && deathKind) respawnAfterDeath(); }
   G.time += dt;
@@ -274,7 +300,7 @@ function frame() {
   updateCombat(dt);
   G.audio.update(dt);
   G.hud.update(dt);
-  updateTouch();
+  try { updateTouch(); } catch (e) { /* keep running */ }
   renderer.render(scene, camera);
   endFrame();
   saveT += dt; if (saveT > 20) { saveT = 0; writeSave(); }

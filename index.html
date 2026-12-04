@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Harbor City">
+<meta name="theme-color" content="#07080b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <title>Harbor City Hustle</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
@@ -49,23 +55,23 @@
 <div id="touchUI" class="hidden">
   <div id="lookPad"></div>
   <div id="stick"><div id="knob"></div></div>
-  <div class="tbar">
-    <button class="pauseBtn" data-key="KeyP">II</button><button data-key="KeyM">MAP</button><button data-key="KeyJ">PHONE</button><button data-key="KeyC">CAR</button><button data-key="KeyV">CAM</button>
-  </div>
-  <div class="tbtns">
-    <button class="big fire" data-mouse="left">FIRE</button>
-    <button id="btnAim" class="aim foot" data-mouse="right">AIM</button>
-    <button class="jump" data-key="Space"><span class="foot">JUMP</span><span class="car">H-BRAKE</span></button>
-    <button class="gas car" data-key="KeyW">GAS</button>
-    <button class="rev car" data-key="KeyS">REV</button>
-    <button class="enter" data-key="KeyF">CAR</button>
-    <button class="act" data-key="KeyE">E</button>
-    <button class="wpn foot" data-key="KeyQ">WPN</button>
-    <button class="rld foot" data-key="KeyR">RLD</button>
-    <button class="horn car" data-key="KeyH">HORN</button>
-    <button class="siren car" data-key="KeyG">SIREN</button>
-  </div>
+  <div id="touchCtrls"></div>
 </div>
+<div id="touchEditor" class="hidden">
+  <div class="teRow"><b id="teName">Tap a button to resize it</b></div>
+  <div class="teRow"><label>Size <input id="teSize" type="range" min="0.6" max="1.8" step="0.05" value="1" disabled></label>
+    <label>Opacity <input id="teOpacity" type="range" min="0.2" max="1" step="0.05" value="0.85"></label></div>
+  <div class="teRow"><button id="teMode" class="btn">EDITING: ON FOOT</button><button id="teLabels" class="btn">LABELS: KEYS</button><button id="teReset" class="btn">RESET</button><button id="teMove" class="btn">MOVE PANEL</button><button id="teDone" class="btn big">DONE</button></div>
+  <div class="teHint">Drag any button or the joystick to move it.</div>
+</div>
+<div id="safeProbe"></div>
+<div id="iosTip" class="hidden overlay"><div class="panel">
+  <div class="logo small">PLAY FULLSCREEN</div>
+  <p>iPhone Safari can't hide its toolbars for websites. To play fullscreen like an app:</p>
+  <ol><li>Tap the <b>Share</b> button (square with an arrow).</li><li>Choose <b>Add to Home Screen</b>.</li><li>Open <b>Harbor City</b> from your Home Screen.</li></ol>
+  <p class="dim">Your progress is saved separately in the Home Screen app.</p>
+  <div class="buttons"><button id="iosTipOk" class="btn big">GOT IT</button></div>
+</div></div>
 <div id="rotate">Rotate your device to landscape</div>
 
 <div id="shop" class="hidden">
@@ -84,7 +90,7 @@
     <div class="logo">HARBOR CITY <span>HUSTLE</span></div>
     <div class="tag">An open-world crime sandbox · works with keyboard &amp; mouse or touch</div>
     <div id="missionProgress"></div>
-    <div class="buttons"><button id="btnPlay" class="btn big">PLAY</button><button id="btnNew" class="btn">NEW GAME</button></div>
+    <div class="buttons"><button id="btnPlay" class="btn big">PLAY</button><button id="btnNew" class="btn">NEW GAME</button><button id="btnCustomize2" class="btn touchOnlyBtn">CUSTOMIZE CONTROLS</button><button id="btnIosTip" class="btn iosOnlyBtn">FULLSCREEN HELP</button></div>
     <div class="cols">
       <div class="settings">
         <h3>Settings</h3>
@@ -100,13 +106,15 @@
         <h3>Touch controls</h3>
         <table>
           <tr><td>Left stick</td><td>Walk (push fully to sprint). In a car: point where you want to go and the car turns and drives there (Classic mode in settings)</td></tr>
-          <tr><td>GAS / REV</td><td>In a car: accelerate / brake &amp; reverse (steer with the stick)</td></tr>
+          <tr><td>W / S</td><td>In a car: gas / brake &amp; reverse</td></tr>
           <tr><td>Drag right side</td><td>Look around</td></tr>
-          <tr><td>FIRE / AIM</td><td>Shoot / hold AIM to aim (aim at people to rob them)</td></tr>
-          <tr><td>CAR</td><td>Enter / exit / jack vehicle</td></tr>
+          <tr><td>FIRE / RMB</td><td>Shoot / aim: hold to aim, quick-tap to lock aim on or off</td></tr>
+          <tr><td>F</td><td>Enter / exit / jack vehicle</td></tr>
           <tr><td>E</td><td>Interact: missions, shops, jobs, arrest, mug people</td></tr>
-          <tr><td>JUMP / BRAKE</td><td>Jump, or handbrake in a car</td></tr>
-          <tr><td>Top bar</td><td>Map, phone (contracts), call your car, camera, pause</td></tr>
+          <tr><td>SPACE</td><td>Jump, or handbrake in a car</td></tr>
+          <tr><td>Q / R</td><td>Switch weapon / reload</td></tr>
+          <tr><td>Top bar</td><td>P pause · M map · J phone · C call car · V camera</td></tr>
+          <tr><td>Customize</td><td>Move and resize every button: CUSTOMIZE CONTROLS</td></tr>
         </table>
       </div>
       <div class="controls keysHelp">
@@ -138,7 +146,7 @@
 <div id="pause" class="hidden overlay">
   <div class="panel">
     <div class="logo small">PAUSED</div>
-    <div class="buttons col"><button id="btnResume" class="btn big">RESUME</button><button id="btnSave" class="btn">SAVE GAME</button><button id="btnQuit" class="btn">MAIN MENU</button></div>
+    <div class="buttons col"><button id="btnResume" class="btn big">RESUME</button><button id="btnCustomize" class="btn touchOnlyBtn">CUSTOMIZE CONTROLS</button><button id="btnSave" class="btn">SAVE GAME</button><button id="btnQuit" class="btn">MAIN MENU</button></div>
     <div class="settings">
       <label>Graphics <select class="q-quality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (fastest)</option></select></label>
       <label>Mouse sensitivity <input class="q-sens" type="range" min="0.3" max="2.5" step="0.1"></label>
