@@ -102,6 +102,20 @@ The controls are:
 
 Graphics default to Low for speed. Play in landscape.
 
+### Difficulty
+Choose **Easy**, **Medium** or **Hard** in Settings (main menu or pause menu):
+
+| | Easy | Medium | Hard |
+|---|---|---|---|
+| Damage you take | 60% | 100% | 150% |
+| Enemy accuracy | 70% | 100% | 130% |
+| Police units | fewer | normal | more |
+| Time to lose the cops | shorter | normal | longer |
+| Witness call delay | 1.6× slower | normal | faster |
+| Health regenerates to | 75 | 50 | 25 |
+| Mission timers | +30% | normal | −15% |
+| Mission rewards | normal | normal | +25% |
+
 ## Controls
 
 | Key | Action |

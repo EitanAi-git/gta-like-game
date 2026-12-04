@@ -1,6 +1,6 @@
 // Weapons, hit detection (rays vs buildings/cars/people), damage, explosions and tracers.
 import * as THREE from 'three';
-import { G } from './state.js';
+import { G, diff } from './state.js';
 import { rayBuildings, lineOfSight } from './world.js';
 import { clamp } from './util.js';
 
@@ -141,7 +141,7 @@ export function npcShoot(from, acc, dmg, weapon = 'pistol') {
   _t.copy(P.worldPos()); _t.y += v ? 1 : 1.2;
   const dist = from.distanceTo(_t);
   const moving = v ? Math.min(1, v.absSpeed / 25) : Math.min(1, P.moveSpeed / 7);
-  const chance = acc * clamp(1.25 - dist / 45, 0.1, 1) * (1 - moving * 0.45) * (v ? 0.85 : 1);
+  const chance = acc * diff().npcAcc * clamp(1.25 - dist / 45, 0.1, 1) * (1 - moving * 0.45) * (v ? 0.85 : 1);
   _m.copy(_t);
   if (Math.random() < chance) {
     if (v) { v.damage(dmg * 1.6, 'npc'); P.takeDamage(dmg * 0.3, 'npc'); }

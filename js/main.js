@@ -52,13 +52,20 @@ if (saved) { if (saved.quality) G.quality = saved.quality; if (saved.settings) O
 
 let resScale = 1;
 function basePR() { return G.quality === 'high' ? Math.min(devicePixelRatio, 1.5) : G.quality === 'medium' ? Math.min(devicePixelRatio, 1) : 0.75; }
+let lastW = 0, lastH = 0;
 function resize() {
+  const w = innerWidth, h = innerHeight;
+  lastW = w; lastH = h;
   renderer.setPixelRatio(basePR() * resScale);
-  renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  if (G.particles) G.particles.resize(innerHeight * renderer.getPixelRatio(), camera.fov);
+  renderer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (G.particles) G.particles.resize(h * renderer.getPixelRatio(), camera.fov);
+  if (G.onResize) G.onResize();
 }
 addEventListener('resize', resize);
+// phones (iPhone especially) can report the old size right after rotating: check again a few times
+addEventListener('orientationchange', () => { for (const t of [60, 250, 600, 1200]) setTimeout(resize, t); });
+if (window.visualViewport) visualViewport.addEventListener('resize', resize);
 
 function applyQuality(q) {
   G.quality = q; resScale = 1;
@@ -124,6 +131,8 @@ function setupSettings(root) {
   s.oninput = () => { G.settings.sens = +s.value; };
   inv.onchange = () => { G.settings.invertY = inv.checked; };
   vol.oninput = () => { G.settings.volume = +vol.value; G.audio.setVolume(+vol.value); };
+  const df = root.querySelector('.q-diff');
+  if (df) { df.value = G.settings.difficulty || 'medium'; df.onchange = () => { G.settings.difficulty = df.value; for (const o of document.querySelectorAll('.q-diff')) o.value = df.value; writeSave(); }; }
   const st = root.querySelector('.q-steer');
   if (st) { st.value = G.settings.touchSteer || 'camera'; st.onchange = () => { G.settings.touchSteer = st.value; }; }
   fps.onchange = () => { G.settings.fps = fps.checked; $('fps').style.display = fps.checked ? 'block' : 'none'; };
@@ -237,6 +246,7 @@ let fpsAcc = 0, fpsN = 0, slowT = 0, fastT = 0, saveT = 0, menuT = 0;
 const P0 = new THREE.Vector3();
 function frame() {
   requestAnimationFrame(frame);
+  if (innerWidth !== lastW || innerHeight !== lastH) resize(); // never get stuck at a stale size
   const raw = clock.getDelta();
   let dt = Math.min(raw, 0.05);
   // fps + dynamic resolution to keep it smooth

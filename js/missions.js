@@ -1,6 +1,6 @@
 // Story missions, free-roam activities (store & bank robberies, gun shop, respray) and world markers.
 import * as THREE from 'three';
-import { G } from './state.js';
+import { G, diff } from './state.js';
 import { key, keyPressed } from './input.js';
 import { gradientTexture } from './textures.js';
 import { rand, randInt, fmtMoney, pick } from './util.js';
@@ -259,7 +259,7 @@ export class Missions {
     G.gps = mk;
   }
   clearTargets() { for (const t of this.targets) t.remove(); this.targets = []; G.gps = null; this.extraBlip = null; }
-  timer(s) { this.timeLeft = s; this.timerOn = true; }
+  timer(s) { this.timeLeft = Math.round(s * diff().timer); this.timerOn = true; }
   startJob(def) {
     if (this.active) return;
     this.active = Object.create(def); this.active.reward = def.reward;
@@ -285,7 +285,7 @@ export class Missions {
   }
   pass(sub = '', mult = 1) {
     const a = this.active;
-    const r = Math.round(a.reward * mult * (a.job && !a.noMult && G.careers ? G.careers.mult : 1));
+    const r = Math.round(a.reward * mult * diff().reward * (a.job && !a.noMult && G.careers ? G.careers.mult : 1));
     G.player.addMoney(r);
     G.hud.bigMessage(a.job ? 'JOB COMPLETE' : 'MISSION PASSED', `${fmtMoney(r)}${sub ? ' — ' + sub : ''}`, '#ffd23f', 4);
     G.audio && G.audio.missionPass();

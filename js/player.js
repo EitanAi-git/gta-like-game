@@ -1,6 +1,6 @@
 // Player: on-foot movement, weapons, entering/exiting vehicles, driving, and the third-person camera.
 import * as THREE from 'three';
-import { G } from './state.js';
+import { G, diff } from './state.js';
 import { Character } from './character.js';
 import { key, keyPressed, mouse, analog } from './input.js';
 import { clamp, damp, dampAngle, lerp, wrapAngle } from './util.js';
@@ -30,6 +30,7 @@ export class Player {
   addMoney(n) { this.money = Math.max(0, this.money + n); }
   takeDamage(dmg, src) {
     if (this.dead || G.godMode) return;
+    dmg *= diff().dmgTaken;
     if (this.armor > 0) { const a = Math.min(this.armor, dmg * 0.7); this.armor -= a; dmg -= a; }
     this.health -= dmg; this.regenT = 6;
     G.hud.damageFlash(Math.min(1, dmg / 30));
@@ -208,7 +209,8 @@ export class Player {
     this.cool -= dt;
     // regen to 50% when not hurt recently
     this.regenT -= dt;
-    if (this.regenT <= 0 && this.health < 50) this.health = Math.min(50, this.health + dt * 2);
+    const cap = diff().regenCap;
+    if (this.regenT <= 0 && this.health < cap) this.health = Math.min(cap, this.health + dt * 2);
     if (this.reloadT > 0) {
       this.reloadT -= dt;
       if (this.reloadT <= 0) { const inv = this.inv[this.cur], w = WEAPONS[this.cur]; const take = Math.min(w.mag - inv.clip, inv.ammo); inv.clip += take; inv.ammo -= take; }
