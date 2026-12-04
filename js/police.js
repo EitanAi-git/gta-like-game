@@ -1,6 +1,6 @@
 // Wanted level (5 stars), police dispatch, pursuit AI, foot cops, helicopter and busted logic.
 import * as THREE from 'three';
-import { G } from './state.js';
+import { G, diff } from './state.js';
 import { clamp, wrapAngle, rand, damp, dampAngle } from './util.js';
 import { findPath, nearestNode, nodePos, lineOfSight, randomLaneSpot, neighbors, groundHeight } from './world.js';
 import { Vehicle, TrafficAI } from './vehicle.js';
@@ -48,7 +48,7 @@ export class Wanted {
     }
     if (this.stars > 0) { this.apply(type); return; } // already wanted: everything counts at once
     let w = this.witness(pos, victim);
-    let delay = REPORT_DELAY[type];
+    let delay = REPORT_DELAY[type] ? REPORT_DELAY[type] * diff().reportDelay : 0;
     // nobody else saw it: a mugged/assaulted victim only sometimes calls it in, and slower
     if (!w && victim && !victim.dead && victim.kind === 'civ' && delay && Math.random() < 0.5) { w = { civ: victim }; delay += 4; }
     if (NEED_WITNESS[type] && !w) return;
@@ -116,14 +116,14 @@ export class Wanted {
     else {
       this.seen = false; this.unseenT += dt;
       if (pp.distanceTo(this.lastSeen) > this.searchRadius) this.evadeT += dt;
-      if (this.evadeT > 4 + this.stars * 2 || this.unseenT > 30 + this.stars * 6) this.clear(true);
+      if (this.evadeT > (4 + this.stars * 2) * diff().evade || this.unseenT > (30 + this.stars * 6) * diff().evade) this.clear(true);
     }
     if (this.stars === 0) return;
     // dispatch
     let cars = 0, foot = 0;
     for (const v of G.vehicles) if (v.ai instanceof PoliceAI && !v.dead) cars++;
     for (const p of G.peds) if (p.isCop && !p.dead && !p.removed) foot++;
-    const wantCars = [0, 1, 2, 3, 4, 6][this.stars], wantFoot = [0, 2, 4, 6, 9, 12][this.stars];
+    const k = diff().copCount, wantCars = Math.max(1, Math.round([0, 1, 2, 3, 4, 6][this.stars] * k)), wantFoot = Math.max(1, Math.round([0, 2, 4, 6, 9, 12][this.stars] * k));
     // convert nearby patrol cars into pursuers
     for (const v of G.vehicles) {
       if (v.isPolice && v.driver === 'cop' && v.ai instanceof TrafficAI && v.pos.distanceTo(pp) < 120 && cars < wantCars) { v.ai = new PoliceAI(v); v.siren = true; cars++; }

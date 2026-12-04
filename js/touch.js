@@ -29,7 +29,7 @@ const CONTROLS = [
   { id: 'siren', key: 'G', word: 'SIREN', code: 'KeyG', mode: 'car', size: 50, pos: ['r', 212, 'b', 108] },
   { id: 'fireCar', key: 'FIRE', word: 'FIRE', mouse: 'left', mode: 'car', size: 50, pos: ['r', 100, 'b', 200], cls: 'fire' },
   // top bar (always)
-  { id: 'pause', key: 'P', word: 'II', code: 'KeyP', mode: 'both', size: 40, pos: ['l', 162, 't', 26], pill: true },
+  { id: 'pause', key: 'P', word: 'II PAUSE', code: 'KeyP', mode: 'both', size: 40, pos: ['l', 162, 't', 26], pill: true },
   { id: 'map', key: 'M', word: 'MAP', code: 'KeyM', mode: 'both', size: 40, pos: ['l', 214, 't', 26], pill: true },
   { id: 'phone', key: 'J', word: 'PHONE', code: 'KeyJ', mode: 'both', size: 40, pos: ['l', 266, 't', 26], pill: true },
   { id: 'call', key: 'C', word: 'CALL CAR', code: 'KeyC', mode: 'both', size: 40, pos: ['l', 318, 't', 26], pill: true },
@@ -69,11 +69,13 @@ function placement(c) {
   return { x: Math.min(W - size / 2, Math.max(size / 2, x)), y: Math.min(H - size / 2, Math.max(size / 2, y)), size };
 }
 function layoutAll() {
-  const t = cfg();
+  const t = cfg(), ins = safeInsets();
+  let barX = ins.l + 142; // top-bar buttons without a custom position flow left to right
   for (const c of [...CONTROLS, STICK]) {
     const el = els[c.id]; if (!el) continue;
     const p = placement(c);
     const w = c.pill ? Math.max(p.size, (el.textContent.length * 9 + 22) * (p.size / 40)) : p.size;
+    if (c.pill && !(t.layout[c.id] && t.layout[c.id].fx != null)) { p.x = barX + w / 2; barX += w + 6; }
     el.style.width = w + 'px'; el.style.height = p.size + 'px';
     el.style.left = (p.x - w / 2) + 'px'; el.style.top = (p.y - p.size / 2) + 'px';
     el.style.fontSize = c.pill ? (p.size * 0.42) + 'px' : (p.size * ((c.key || '').length > 2 && t.labels === 'keys' ? 0.24 : 0.3)) + 'px';
@@ -85,7 +87,8 @@ function layoutAll() {
 }
 function applyLabels() {
   const keys = cfg().labels === 'keys';
-  for (const c of CONTROLS) { const el = els[c.id]; if (el) el.firstChild.textContent = keys ? c.key : c.word; }
+  // top-bar buttons always show their names; action buttons show keys unless word labels are chosen
+  for (const c of CONTROLS) { const el = els[c.id]; if (el) el.firstChild.textContent = keys && !c.pill ? c.key : c.word; }
   layoutAll();
 }
 function setAimLock(on) {
@@ -202,6 +205,7 @@ export function initTouch() {
   document.addEventListener('touchmove', (e) => { if ((G.started && !G.uiOpen && !G.paused) || editing) e.preventDefault(); }, { passive: false });
   for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault());
   addEventListener('resize', layoutAll);
+  G.onResize = layoutAll;
   addEventListener('orientationchange', () => setTimeout(layoutAll, 300));
   applyLabels();
 }
