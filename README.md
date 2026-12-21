@@ -1,6 +1,7 @@
 # Harbor City Hustle
 
-eitanai-git.github.io/gta-like-game
+[eitanai-git.github.io/gta-like-game](eitanai-git.github.io/gta-like-game
+)
 
 An open-world 3D crime sandbox that runs in the browser. It's built with [three.js](https://threejs.org/), and everything is generated in code: no image, model or audio files.
 
