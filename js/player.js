@@ -4,7 +4,7 @@ import { G, diff } from './state.js';
 import { Character } from './character.js';
 import { key, keyPressed, mouse, analog } from './input.js';
 import { clamp, damp, dampAngle, lerp, wrapAngle } from './util.js';
-import { collideCircle, groundHeight, rayBuildings } from './world.js';
+import { collideCircle, groundHeight, rayBuildings, SEA } from './world.js';
 import { WEAPONS, WEAPON_ORDER, raycast, applyHit, tracer, muzzleFlash, crime, fireRocket, sprayCone, taserShot } from './combat.js';
 import { spawnPed, scareNear } from './peds.js';
 import { spawnPickup } from './pickups.js';
@@ -281,7 +281,9 @@ export class Player {
     const l = Math.hypot(wx, wz); if (l > 0) { wx /= l; wz /= l; }
     const aiming = mouse.right && !WEAPONS[this.cur].melee;
     const sprint = key('ShiftLeft') || key('ShiftRight') || stickMag > 0.93;
-    const speed = aiming ? 2.6 : sprint ? 7.4 : analog.active && stickMag > 0.15 ? 4.6 * clamp(stickMag * 1.4, 0.4, 1) : 4.6;
+    let speed = aiming ? 2.6 : sprint ? 7.4 : analog.active && stickMag > 0.15 ? 4.6 * clamp(stickMag * 1.4, 0.4, 1) : 4.6;
+    if (this.swimming) speed *= sprint ? 0.42 : 0.5;
+    else if (this.wading) speed *= 0.75;
     const resp = this.onGround ? 12 : 2;
     if (this.stunT <= 0) { this.vx = damp(this.vx, wx * speed, resp, dt); this.vz = damp(this.vz, wz * speed, resp, dt); }
     else { this.vx = damp(this.vx, 0, 3, dt); this.vz = damp(this.vz, 0, 3, dt); }
@@ -291,8 +293,11 @@ export class Player {
     if (aiming || recentlyShot) this.h = dampAngle(this.h, cam.yaw, 20, dt);
     else if (l > 0 && this.stunT <= 0) this.h = dampAngle(this.h, Math.atan2(wx, wz), 12, dt);
     // jump / gravity
-    const gy = groundHeight(this.pos.x, this.pos.z);
-    if (this.onGround && keyPressed('Space') && this.stunT <= 0) { this.vy = 5.6; this.onGround = false; }
+    let gy = groundHeight(this.pos.x, this.pos.z);
+    // deep water: swim at the surface; shallow water slows you down
+    this.swimming = gy < SEA - 1.3; this.wading = !this.swimming && gy < SEA - 0.35;
+    if (this.swimming) gy = SEA - 1.3;
+    if (this.onGround && keyPressed('Space') && this.stunT <= 0 && !this.swimming) { this.vy = 5.6; this.onGround = false; }
     this.vy -= 18 * dt; this.pos.y += this.vy * dt;
     if (this.pos.y <= gy) { this.pos.y = gy; this.vy = 0; this.onGround = true; }
     else if (this.onGround && this.pos.y - gy < 0.25) this.pos.y = gy;
@@ -370,7 +375,7 @@ export function updateCamera(dt) {
   c.dist = d < c.dist ? d : damp(c.dist, d, 5, dt);
   cam.position.copy(pivot).addScaledVector(back, c.dist);
   if (!v && !P.dead) P.char.root.visible = c.dist > 0.8; // hide the player when the camera is pushed into them
-  const gy = groundHeight(cam.position.x, cam.position.z) + 0.25;
+  const gy = Math.max(groundHeight(cam.position.x, cam.position.z), SEA) + 0.25;
   if (cam.position.y < gy) cam.position.y = gy;
   look.copy(pivot).add(fwd);
   if (c.shake > 0) {

@@ -1,6 +1,8 @@
 // HUD: money, wanted stars, health/armor, weapon, clock, minimap with GPS, full map, messages and shop.
 import { G, justOpened, markOpened } from './state.js';
 import { renderMapImage, findPath, nearestNode, nodePos } from './world.js';
+import { renderWorldMap } from './terrain.js';
+import { TOWNS, REGIONS, HIGHWAYS, roadC, ROAD } from './land.js';
 import { fmtMoney, fmtTime, clamp } from './util.js';
 import { WEAPONS } from './combat.js';
 import { releaseLock, requestLock } from './input.js';
@@ -19,6 +21,7 @@ export class HUD {
     };
     this.mm = $('minimap').getContext('2d');
     this.map = renderMapImage(2048);
+    this.wmap = renderWorldMap(2048); // the whole island (low detail); the city map is drawn on top
     this.moneyShown = 0; this.bigT = 0; this.flashA = 0; this.gpsT = 0; this.route = null;
     this.starEls = [];
     for (let i = 0; i < 5; i++) { const s = document.createElement('span'); s.textContent = '★'; this.el.stars.appendChild(s); this.starEls.push(s); }
@@ -117,15 +120,15 @@ export class HUD {
     this.el.bigMap.classList.toggle('hidden', !on);
     if (on) {
       const pp = G.player.worldPos(), V = this.mapView;
-      V.zoom = G.touch ? 3 : 1.4; V.cx = pp.x; V.cz = pp.z; this.clampView();
+      V.zoom = G.touch ? 20 : 10; V.cx = pp.x; V.cz = pp.z; this.clampView();
       this.drawBigMap();
     }
   }
   // pixels per world metre on the big map
-  mapF() { const M = this.map; return (this.mapSize || 600) / (M.canvas.width / M.scale) * this.mapView.zoom; }
-  setZoom(z) { this.mapView.zoom = clamp(z, 1, 10); this.clampView(); }
+  mapF() { const M = this.wmap; return (this.mapSize || 600) / (M.canvas.width / M.scale) * this.mapView.zoom; }
+  setZoom(z) { this.mapView.zoom = clamp(z, 1, 70); this.clampView(); }
   clampView() {
-    const V = this.mapView, M = this.map, half = M.canvas.width / M.scale / 2, vis = (this.mapSize || 600) / this.mapF() / 2;
+    const V = this.mapView, M = this.wmap, half = M.canvas.width / M.scale / 2, vis = (this.mapSize || 600) / this.mapF() / 2;
     const lim = Math.max(0, half - vis);
     V.cx = clamp(V.cx, -lim, lim); V.cz = clamp(V.cz, -lim, lim);
   }
@@ -203,6 +206,34 @@ export class HUD {
     return out;
   }
 
+  // Draw the island + city maps so that world point (cx,cz) lands on the canvas origin, f pixels per metre.
+  // half = half-size of the visible area in canvas pixels: only that part of each image is drawn (much faster).
+  paintMap(ctx, cx, cz, f, half) {
+    const span = half / f;
+    for (const L of [this.wmap, this.map]) {
+      const W = L.canvas.width, S = L.scale;
+      const sx0 = clamp(Math.floor((cx - span + L.offset) * S), 0, W), sx1 = clamp(Math.ceil((cx + span + L.offset) * S), 0, W);
+      const sz0 = clamp(Math.floor((cz - span + L.offset) * S), 0, W), sz1 = clamp(Math.ceil((cz + span + L.offset) * S), 0, W);
+      if (sx1 - sx0 < 1 || sz1 - sz0 < 1) continue;
+      ctx.imageSmoothingEnabled = L === this.wmap || f < 1.1;
+      ctx.drawImage(L.canvas, sx0, sz0, sx1 - sx0, sz1 - sz0, (sx0 / S - L.offset - cx) * f, (sz0 / S - L.offset - cz) * f, ((sx1 - sx0) / S) * f, ((sz1 - sz0) / S) * f);
+    }
+    ctx.imageSmoothingEnabled = true;
+    if (f < 0.15) return;
+    // crisp roads outside the city (the island image is low resolution)
+    ctx.strokeStyle = '#55585d'; ctx.lineWidth = ROAD * f * 0.9; ctx.lineCap = 'square'; ctx.beginPath();
+    const L = (x0, z0, x1, z1) => {
+      if (Math.max(x0, x1) < cx - span - 20 || Math.min(x0, x1) > cx + span + 20 || Math.max(z0, z1) < cz - span - 20 || Math.min(z0, z1) > cz + span + 20) return;
+      ctx.moveTo((x0 - cx) * f, (z0 - cz) * f); ctx.lineTo((x1 - cx) * f, (z1 - cz) * f);
+    };
+    for (const [ax, k, a, b] of HIGHWAYS) ax === 'h' ? L(roadC(a), roadC(k), roadC(b), roadC(k)) : L(roadC(k), roadC(a), roadC(k), roadC(b));
+    for (const t of TOWNS) {
+      for (let i = t.r[0]; i <= t.r[2]; i++) L(roadC(i), t.z0, roadC(i), t.z1);
+      for (let j = t.r[1]; j <= t.r[3]; j++) L(t.x0, roadC(j), t.x1, roadC(j));
+    }
+    ctx.stroke();
+  }
+
   drawMinimap() {
     const ctx = this.mm, S = 220, R = S / 2, P = G.player, pp = P.worldPos(), M = this.map;
     const speed = P.vehicle ? P.vehicle.absSpeed : 0;
@@ -213,8 +244,7 @@ export class HUD {
     ctx.beginPath(); ctx.arc(R, R, R - 3, 0, Math.PI * 2); ctx.clip();
     ctx.fillStyle = '#2a5d7c'; ctx.fillRect(0, 0, S, S);
     ctx.translate(R, R); ctx.rotate(rot);
-    const k = scale / M.scale;
-    ctx.drawImage(M.canvas, -(pp.x + M.offset) * scale, -(pp.z + M.offset) * scale, M.canvas.width * k, M.canvas.height * k);
+    this.paintMap(ctx, pp.x, pp.z, scale, R * 1.45);
     // GPS route
     if (this.route) {
       ctx.strokeStyle = G.gps ? '#ffd23f' : '#d040ff'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.globalAlpha = 0.85;
@@ -268,26 +298,34 @@ export class HUD {
     const ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#2a5d7c'; ctx.fillRect(0, 0, size, size);
-    const f = this.mapF(), S = M.scale, imgK = f / S;
-    ctx.imageSmoothingEnabled = V.zoom < 4;
-    ctx.drawImage(M.canvas, size / 2 - (V.cx + M.offset) * S * imgK, size / 2 - (V.cz + M.offset) * S * imgK, M.canvas.width * imgK, M.canvas.height * imgK);
+    const f = this.mapF();
+    ctx.save(); ctx.translate(size / 2, size / 2); this.paintMap(ctx, V.cx, V.cz, f, size / 2 + 2); ctx.restore();
     const tx = (x) => size / 2 + (x - V.cx) * f, tz = (z) => size / 2 + (z - V.cz) * f;
+    // place names
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const label = (t, x, z, px, c) => {
+      const X = tx(x), Y = tz(z); if (X < -80 || Y < -20 || X > size + 80 || Y > size + 20) return;
+      ctx.font = `bold ${px}px Arial`; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.strokeText(t, X, Y); ctx.fillStyle = c; ctx.fillText(t, X, Y);
+    };
+    if (f < 0.9) for (const r of REGIONS) label(r.name, r.x, r.z, 13, '#f2ecd8');
+    for (const t of TOWNS) label(t.name, t.cx, t.z0 - 28, 12, '#ffffff');
+    if (f < 0.5) label('Harbor City', 0, 0, 14, '#ffd23f');
     if (this.route) {
-      ctx.strokeStyle = G.gps ? '#ffd23f' : '#d040ff'; ctx.lineWidth = 3 + V.zoom * 0.4; ctx.lineJoin = 'round'; ctx.beginPath();
+      ctx.strokeStyle = G.gps ? '#ffd23f' : '#d040ff'; ctx.lineWidth = clamp(2 + f * 3, 2.5, 7); ctx.lineJoin = 'round'; ctx.beginPath();
       this.route.forEach((p, i) => (i ? ctx.lineTo(tx(p.x), tz(p.z)) : ctx.moveTo(tx(p.x), tz(p.z)))); ctx.stroke();
     }
-    const r = clamp(6 + V.zoom * 1.2, 7, 13);
+    const r = clamp(6 + f * 6, 6, 13);
     for (const b of this.blips()) {
       const x = tx(b.x), y = tz(b.z);
       if (x < -20 || y < -20 || x > size + 20 || y > size + 20) continue;
       ctx.fillStyle = b.color;
-      if (b.dot) { ctx.beginPath(); ctx.arc(x, y, 3 + V.zoom * 0.3, 0, 7); ctx.fill(); continue; }
+      if (b.dot) { ctx.beginPath(); ctx.arc(x, y, clamp(2.5 + f * 2, 2.5, 6), 0, 7); ctx.fill(); continue; }
       ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#111'; ctx.font = `bold ${Math.round(r * 1.2)}px Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.icon || '', x, y + 0.5);
     }
     const P = G.player, pp = P.worldPos();
     ctx.save(); ctx.translate(tx(pp.x), tz(pp.z)); ctx.rotate(Math.atan2(Math.cos(P.h), Math.sin(P.h)));
-    const a = 8 + V.zoom * 0.8;
+    const a = clamp(7 + f * 5, 7, 15);
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a * 1.4, 0); ctx.lineTo(-a, a); ctx.lineTo(-a * 0.4, 0); ctx.lineTo(-a, -a); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
     // north marker

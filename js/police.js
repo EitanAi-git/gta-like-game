@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { G, diff } from './state.js';
 import { clamp, wrapAngle, rand, damp, dampAngle } from './util.js';
-import { findPath, nearestNode, nodePos, lineOfSight, randomLaneSpot, neighbors, groundHeight } from './world.js';
+import { findPath, nearestNode, nodePos, lineOfSight, randomLaneSpot, neighbors, groundHeight, SEA } from './world.js';
+import { inCity } from './land.js';
 import { Vehicle, TrafficAI } from './vehicle.js';
 import { spawnPed } from './peds.js';
 import { npcShoot, explosion, crime } from './combat.js';
@@ -171,6 +172,14 @@ function spawnCopCar(type, pp) {
     const dx = c.x - pp.x, dz = c.z - pp.z, d = Math.hypot(dx, dz);
     if ((dx * cf.x + dz * cf.z) / d < 0.3 || k > 3) s = c;
   }
+  // out in the countryside: come from the nearest road, or straight across the fields
+  if (!s) s = randomLaneSpot(pp.x, pp.z, 120, 700, 30);
+  if (!s && !inCity(pp.x, pp.z)) {
+    for (let k = 0; k < 8 && !s; k++) {
+      const a = Math.random() * Math.PI * 2, x = pp.x + Math.sin(a) * 160, z = pp.z + Math.cos(a) * 160;
+      if (groundHeight(x, z) > SEA + 0.3) s = { x, z };
+    }
+  }
   if (!s) return;
   for (const v of G.vehicles) if (Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < 10) return;
   const v = new Vehicle(type, s.x, s.z, Math.atan2(pp.x - s.x, pp.z - s.z));
@@ -201,7 +210,8 @@ export class PoliceAI {
     const tgt = W.seen ? P.worldPos() : W.lastSeen;
     const dx = tgt.x - v.pos.x, dz = tgt.z - v.pos.z, d = Math.hypot(dx, dz);
     let ax, az;
-    if (d < 50 && lineOfSight(v.pos.x, v.pos.y + 1, v.pos.z, tgt.x, tgt.y + 1, tgt.z)) {
+    const nn = nodePos(nearestNode(v.pos.x, v.pos.z)), offRoad = Math.hypot(nn.x - v.pos.x, nn.z - v.pos.z) > 45;
+    if ((d < 50 && lineOfSight(v.pos.x, v.pos.y + 1, v.pos.z, tgt.x, tgt.y + 1, tgt.z)) || (offRoad && d < 700)) {
       const pv = P.vehicle;
       ax = tgt.x + (pv && W.seen ? pv.vx * 0.5 : 0); az = tgt.z + (pv && W.seen ? pv.vz * 0.5 : 0);
     } else {
@@ -265,7 +275,8 @@ export class Heli {
     G.scene.add(g, this.beam, this.spot);
     this.g = g;
     const a = Math.random() * Math.PI * 2;
-    this.pos = new THREE.Vector3(pp.x + Math.cos(a) * 180, 45, pp.z + Math.sin(a) * 180);
+    this.pos = new THREE.Vector3(pp.x + Math.cos(a) * 180, 0, pp.z + Math.sin(a) * 180);
+    this.pos.y = Math.max(groundHeight(this.pos.x, this.pos.z), 0) + 45;
     this.vel = new THREE.Vector3(); this.h = 0; this.health = 700; this.dead = false; this.removed = false;
     this.fireT = 2; this.leave = false; this.fallT = 0; this.spin = 0; this.leaveT = 0;
   }
@@ -285,6 +296,8 @@ export class Heli {
       let goal;
       if (this.leave) { this.leaveT += dt; goal = new THREE.Vector3(this.pos.x + 100, 80, this.pos.z + 100); if (this.leaveT > 20) { this.remove(); return; } }
       else { const t = G.time * 0.25; goal = new THREE.Vector3(tgt.x + Math.cos(t) * 28, 34, tgt.z + Math.sin(t) * 28); }
+      // stay above hills and mountains
+      goal.y += Math.max(0, groundHeight(this.pos.x, this.pos.z), groundHeight(goal.x, goal.z), groundHeight(this.pos.x + this.vel.x * 2, this.pos.z + this.vel.z * 2));
       const want = goal.sub(this.pos); const dist = want.length();
       want.normalize().multiplyScalar(Math.min(28, dist * 0.8));
       this.vel.x = damp(this.vel.x, want.x, 1.5, dt); this.vel.y = damp(this.vel.y, want.y, 1.5, dt); this.vel.z = damp(this.vel.z, want.z, 1.5, dt);

@@ -6,11 +6,11 @@ import { mulberry32, clamp } from './util.js';
 import * as TX from './textures.js';
 import { mergeColored } from './geom.js';
 
-export const N = 28, CELL = 80, ROAD = 16, BLOCK = 64, SW = 4, HALF = (N * CELL) / 2, LANE = 3.8;
-export const LAND = HALF + 80; // edge of the beach
+import { N, CELL, ROAD, BLOCK, SW, HALF, LANE, LAND, roadC, inCity, terrainHeight, SEA, neighbors, nearestNode, findPath, randomLaneSpot } from './land.js';
+import { buildCountry, groundAt, updateTerrain } from './terrain.js';
+export { N, CELL, ROAD, BLOCK, SW, HALF, LANE, LAND, roadC, neighbors, nearestNode, findPath, randomLaneSpot, SEA };
 export const CH = 4; // blocks per render chunk
 const NC = Math.ceil(N / CH);
-export const roadC = (i) => -HALF + i * CELL;
 
 export function blockRect(i, j) {
   const x0 = roadC(i) + ROAD / 2, z0 = roadC(j) + ROAD / 2;
@@ -27,36 +27,8 @@ export function blockAt(x, z) {
 export function blockIndex(x, z) {
   return { i: clamp(Math.floor((x + HALF) / CELL), 0, N - 1), j: clamp(Math.floor((z + HALF) / CELL), 0, N - 1) };
 }
-export function groundHeight(x, z) { return blockAt(x, z) ? 0.2 : 0; }
-export function nearestNode(x, z) {
-  return { i: clamp(Math.round((x + HALF) / CELL), 0, N), j: clamp(Math.round((z + HALF) / CELL), 0, N) };
-}
+export function groundHeight(x, z) { return inCity(x, z) ? (blockAt(x, z) ? 0.2 : 0) : groundAt(x, z); }
 export const nodePos = (n) => ({ x: roadC(n.i), z: roadC(n.j) });
-export function neighbors(n) {
-  const out = [];
-  if (n.i > 0) out.push({ i: n.i - 1, j: n.j });
-  if (n.i < N) out.push({ i: n.i + 1, j: n.j });
-  if (n.j > 0) out.push({ i: n.i, j: n.j - 1 });
-  if (n.j < N) out.push({ i: n.i, j: n.j + 1 });
-  return out;
-}
-// BFS on the road grid (uniform edge cost). Returns list of nodes from a to b.
-export function findPath(a, b) {
-  const W = N + 1, idx = (n) => n.i * W + n.j;
-  const prev = new Int32Array(W * W).fill(-2);
-  const q = [a]; let qi = 0; prev[idx(a)] = -1;
-  while (qi < q.length) {
-    const n = q[qi++];
-    if (n.i === b.i && n.j === b.j) break;
-    for (const m of neighbors(n)) if (prev[idx(m)] === -2) { prev[idx(m)] = idx(n); q.push(m); }
-  }
-  const path = [];
-  let k = idx(b);
-  if (prev[k] === -2) return [a];
-  while (k !== -1) { path.push({ i: Math.floor(k / W), j: k % W }); k = prev[k]; }
-  return path.reverse();
-}
-
 // ---------- districts & gang territory ----------
 export const GANGS = {
   serpents: { name: 'Serpents', color: 0x2e9e4f, css: '#3ccf6a', rect: [0, 0, 8, 9], rival: 'royals' },
@@ -66,7 +38,7 @@ export function gangAtBlock(i, j) {
   for (const k in GANGS) { const r = GANGS[k].rect; if (i >= r[0] && i <= r[2] && j >= r[1] && j <= r[3]) return k; }
   return null;
 }
-export function gangAt(x, z) { const b = blockIndex(x, z); return gangAtBlock(b.i, b.j); }
+export function gangAt(x, z) { if (Math.abs(x) > HALF || Math.abs(z) > HALF) return null; const b = blockIndex(x, z); return gangAtBlock(b.i, b.j); }
 export function districtOf(i, j) {
   const c = (N - 1) / 2, d = Math.hypot(i - c, j - c);
   if (d < 3.3) return 'downtown';
@@ -125,8 +97,10 @@ export function collideCircle(pos, r, y = 0) {
     }
     hit = { nx, nz };
   }
+  if (extraCollide.fn) { const h = extraCollide.fn(pos, r, y); if (h) hit = h; }
   return hit;
 }
+export const extraCollide = { fn: null }; // tree trunks & boulders in the countryside
 // Nearest building hit along a 3D ray (walks the collider grid with a 2D DDA); returns distance or maxT.
 export function rayBuildings(o, d, maxT) {
   let best = maxT;
@@ -164,23 +138,8 @@ export function lineOfSight(ax, ay, az, bx, by, bz) {
   return rayBuildings(_o, _d, len) >= len - 0.05;
 }
 
-// Random point on a traffic lane between minD and maxD from (px,pz).
-export function randomLaneSpot(px, pz, minD, maxD, tries = 40) {
-  const c = nearestNode(px, pz), span = Math.ceil(maxD / CELL) + 1;
-  for (let k = 0; k < tries; k++) {
-    const a = { i: clamp(c.i + Math.floor(Math.random() * (span * 2 + 1)) - span, 0, N), j: clamp(c.j + Math.floor(Math.random() * (span * 2 + 1)) - span, 0, N) };
-    const nb = neighbors(a); const b = nb[Math.floor(Math.random() * nb.length)];
-    const dx = Math.sign(b.i - a.i), dz = Math.sign(b.j - a.j);
-    const t = 14 + Math.random() * (CELL - 28);
-    const x = roadC(a.i) + dx * t - dz * LANE, z = roadC(a.j) + dz * t + dx * LANE;
-    const d = Math.hypot(x - px, z - pz);
-    if (d >= minD && d <= maxD) return { x, z, h: Math.atan2(dx, dz), a, b };
-  }
-  return null;
-}
-
 // ---------- mesh builder for merged static geometry ----------
-class MB {
+export class MB {
   constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; }
   get empty() { return this.p.length === 0; }
   quad(a, b, c, d, n, uv, col) {
@@ -673,23 +632,7 @@ export function buildWorld(scene) {
     }
   }
 
-  // ---------- ground, beach, water ----------
-  const sandTex = TX.sandTexture(); sandTex.repeat.set(LAND / 4, LAND / 4);
-  const sand = new THREE.Mesh(new THREE.PlaneGeometry(LAND * 2, LAND * 2, 48, 48), new THREE.MeshStandardMaterial({ map: sandTex, roughness: 1 }));
-  sand.rotation.x = -Math.PI / 2; sand.position.y = -0.01; sand.receiveShadow = true; scene.add(sand);
-  const slope = new MB(), sc = col(0xcbb88d);
-  const L2 = LAND, L3 = LAND + 14, yb = -1.2;
-  slope.quad([-L2, 0, L2], [L2, 0, L2], [L3, yb, L3], [-L3, yb, L3], [0, 1, 0], [0, 0, 1, 0, 1, 1, 0, 1], sc);
-  slope.quad([L2, 0, -L2], [-L2, 0, -L2], [-L3, yb, -L3], [L3, yb, -L3], [0, 1, 0], [0, 0, 1, 0, 1, 1, 0, 1], sc);
-  slope.quad([L2, 0, L2], [L2, 0, -L2], [L3, yb, -L3], [L3, yb, L3], [0, 1, 0], [0, 0, 1, 0, 1, 1, 0, 1], sc);
-  slope.quad([-L2, 0, -L2], [-L2, 0, L2], [-L3, yb, L3], [-L3, yb, -L3], [0, 1, 0], [0, 0, 1, 0, 1, 1, 0, 1], sc);
-  scene.add(slope.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), false, true));
-  // many small triangles: one giant quad loses depth precision near the camera and shows through the roads
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000, 120, 120), new THREE.MeshStandardMaterial({ color: 0x1f5f86, roughness: 0.12, metalness: 0.35 }));
-  water.rotation.x = -Math.PI / 2; water.position.y = -0.8; scene.add(water);
-  const W = LAND + 1;
-  addCollider(-W - 5, -W - 5, W + 5, -W, 100); addCollider(-W - 5, W, W + 5, W + 5, 100);
-  addCollider(-W - 5, -W, -W, W, 100); addCollider(W, -W, W + 5, W, 100);
+  // ground, water and the countryside are built by terrain.js (buildCountry)
 
   // ---------- shared instanced geometry ----------
   const lampMat = new THREE.MeshStandardMaterial({ color: 0x2d3034, roughness: 0.5, metalness: 0.6 });
@@ -756,7 +699,10 @@ export function buildWorld(scene) {
     ck.facade = ck.roof = ck.prop = ck.sw = ck.grass = ck.road = ck.inter = null;
   }
 
-  G.world = { poi, parkingSpots, chunks, windowMats: Object.values(facadeMats), lampHeadMat, poolMat };
+  G.world = { poi, parkingSpots, chunks, windowMats: Object.values(facadeMats), lampHeadMat, poolMat,
+    mats: { facadeMats, roofMat, propMat, swMat, roadMat, interMat, treeMat, treeG, palmG, lampG, lampMat, headG } };
+  buildCountry(scene);
+  updateTerrain({ x: 0, z: 0 }, 520, true);
   return G.world;
 }
 
@@ -769,6 +715,7 @@ export function updateWorld(cam, far) {
     ck.detail.visible = d - r < Math.min(far, 330);
     if (ck.pools) ck.pools.visible = G.night > 0.05; // light pools only matter at night
   }
+  updateTerrain(cam, far);
 }
 
 // Pre-rendered top-down map image used by the minimap and the full map.
@@ -777,7 +724,6 @@ export function renderMapImage(size = 2048) {
   const x = c.getContext('2d');
   const S = size / (LAND * 2 + 40), o = LAND + 20;
   const tx = (v) => (v + o) * S;
-  x.fillStyle = '#2a5d7c'; x.fillRect(0, 0, size, size);
   x.fillStyle = '#c9b98e'; x.fillRect(tx(-LAND), tx(-LAND), LAND * 2 * S, LAND * 2 * S);
   x.fillStyle = '#4a4d52'; x.fillRect(tx(-HALF - ROAD / 2), tx(-HALF - ROAD / 2), (HALF * 2 + ROAD) * S, (HALF * 2 + ROAD) * S);
   const parks = new Set(SPECIAL_LIST.filter((s) => s[2] === 'park' || s[2] === 'plaza').map((s) => s[0] + ',' + s[1]));
@@ -794,7 +740,7 @@ export function renderMapImage(size = 2048) {
   }
   x.fillStyle = 'rgba(78,80,86,0.95)';
   for (const cc of colliders) {
-    if (cc.x1 - cc.x0 > 200 || cc.z1 - cc.z0 > 200 || cc.x1 - cc.x0 < 1) continue;
+    if (cc.x1 - cc.x0 > 200 || cc.z1 - cc.z0 > 200 || cc.x1 - cc.x0 < 1 || !inCity(cc.x0, cc.z0)) continue;
     x.fillRect(tx(cc.x0), tx(cc.z0), Math.max(1, (cc.x1 - cc.x0) * S), Math.max(1, (cc.z1 - cc.z0) * S));
   }
   return { canvas: c, scale: S, offset: o };

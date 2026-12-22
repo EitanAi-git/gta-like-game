@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { G } from './state.js';
 import { clamp, wrapAngle, rand, pick, damp } from './util.js';
-import { collideCircle, groundHeight, neighbors, roadC, LANE, randomLaneSpot } from './world.js';
+import { collideCircle, groundHeight, neighbors, roadC, LANE, randomLaneSpot, SEA, LAND } from './world.js';
 import { explosion, crime } from './combat.js';
 import { mergeColored } from './geom.js';
 import { radialTexture } from './textures.js';
@@ -186,8 +186,9 @@ export class Vehicle {
     const T = this.T, c = this.ctrl;
     const fx = Math.sin(this.h), fz = Math.cos(this.h), rx = -fz, rz = fx;
     let vF = this.vx * fx + this.vz * fz, vR = this.vx * rx + this.vz * rz;
-    const canDrive = !this.dead && !this.burning && !!this.driver;
-    const thr = canDrive ? c.throttle : 0;
+    const canDrive = !this.dead && !this.burning && !!this.driver && !this.flooded;
+    const outside = Math.abs(this.pos.x) > LAND || Math.abs(this.pos.z) > LAND;
+    const thr = canDrive ? c.throttle * (this.depth > 1.1 ? 0.25 : this.depth > 0.5 ? 0.6 : 1) : 0;
     this.braking = false;
     if (thr > 0.01) {
       if (vF < -0.5) { vF = Math.min(0, vF + T.brake * thr * dt); this.braking = true; }
@@ -213,10 +214,24 @@ export class Vehicle {
     yawRate = clamp(yawRate, -maxYaw, maxYaw) * (canDrive && c.handbrake ? 1.7 : 1);
     this.av = damp(this.av, yawRate, 9, dt);
     this.h = wrapAngle(this.h + this.av * dt);
+    let gh = groundHeight(this.pos.x, this.pos.z);
+    this.depth = 0;
+    if (outside) {
+      // hills: gravity pulls the car back on climbs, and water slows / floods it
+      const L = T.len * 0.45, hf = groundHeight(this.pos.x + fx * L, this.pos.z + fz * L), hb = groundHeight(this.pos.x - fx * L, this.pos.z - fz * L);
+      vF -= 9.8 * Math.sin(Math.atan2(hf - hb, 2 * L)) * dt;
+      const depth = (this.depth = SEA - gh);
+      if (depth > 0.25) {
+        const drag = depth > 1.1 ? 2.6 : depth * 1.6;
+        vF *= Math.exp(-drag * dt); vR *= Math.exp(-drag * dt);
+        if (Math.abs(vF) > 3 && Math.random() < 0.3) G.particles.tireSmoke({ x: this.pos.x + fx * L, z: this.pos.z + fz * L });
+        if (depth > 1.4 && !this.flooded) { this.floodT = (this.floodT || 0) + dt; if (this.floodT > 2.5) { this.flooded = true; if (this.driver === 'player') G.hud.notify('The engine flooded: get out and swim!', '#9fd0ff'); } }
+      }
+    }
     this.vx = fx * vF + rx * vR; this.vz = fz * vF + rz * vR;
     this.pos.x += this.vx * dt; this.pos.z += this.vz * dt;
     this.speed = vF; this.slip = vR;
-    this.pos.y = damp(this.pos.y, groundHeight(this.pos.x, this.pos.z), 14, dt);
+    this.pos.y = damp(this.pos.y, gh, 14, dt);
   }
   collideStatic() {
     const fx = Math.sin(this.h), fz = Math.cos(this.h), r = this.T.wid / 2;
@@ -272,6 +287,15 @@ export class Vehicle {
     if (!this.root.visible) return;
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.h;
+    // tilt with the terrain outside the (flat) city
+    let tp = 0, tr = 0;
+    if (Math.abs(this.pos.x) > LAND || Math.abs(this.pos.z) > LAND) {
+      const fx = Math.sin(this.h), fz = Math.cos(this.h), L = this.T.len * 0.45, W = this.T.wid * 0.45, x = this.pos.x, z = this.pos.z;
+      tp = -Math.atan2(groundHeight(x + fx * L, z + fz * L) - groundHeight(x - fx * L, z - fz * L), 2 * L);
+      tr = Math.atan2(groundHeight(x + fz * W, z - fx * W) - groundHeight(x - fz * W, z + fx * W), 2 * W);
+    }
+    this.tPitch = damp(this.tPitch || 0, tp, 10, dt); this.tRoll = damp(this.tRoll || 0, tr, 10, dt);
+    this.root.rotation.order = 'YXZ'; this.root.rotation.x = this.tPitch; this.root.rotation.z = this.tRoll;
     const accel = (this.speed - this.lastVF) / Math.max(dt, 1e-3); this.lastVF = this.speed;
     this.pitch = damp(this.pitch, clamp(-accel * 0.0035, -0.05, 0.05), 6, dt);
     this.roll = damp(this.roll, clamp(this.av * this.speed * 0.0035, -0.07, 0.07), 6, dt);
@@ -332,6 +356,7 @@ export class TrafficAI {
     const d1 = { x: Math.sign(b.i - a.i), z: Math.sign(b.j - a.j) }, r1 = { x: -d1.z, z: d1.x };
     const d2 = { x: Math.sign(c.i - b.i), z: Math.sign(c.j - b.j) }, r2 = { x: -d2.z, z: d2.x };
     this.d1 = d1;
+    this.hwy = a.i < 0 || a.j < 0 || a.i > 28 || a.j > 28;
     this.S = { x: roadC(a.i) + r1.x * LANE, z: roadC(a.j) + r1.z * LANE };
     const bx = roadC(b.i), bz = roadC(b.j);
     this.turning = !(d2.x === d1.x && d2.z === d1.z);
@@ -362,7 +387,7 @@ export class TrafficAI {
     const tx = this.S.x + this.d1.x * look, tz = this.S.z + this.d1.z * look;
     const diff = wrapAngle(Math.atan2(tx - x, tz - z) - v.h);
     v.ctrl.steer = clamp(diff * 2.5, -1, 1);
-    let target = this.panic > 0 ? 24 : this.cruise;
+    let target = this.panic > 0 ? 24 : this.cruise * (this.hwy ? 1.9 : 1);
     const remain = this.segLen - t;
     if (this.turning && remain < 30) target = Math.min(target, 6.5 + remain * 0.2);
     if (Math.abs(diff) > 0.5) target = Math.min(target, 6);

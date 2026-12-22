@@ -29,6 +29,20 @@ Then open <http://localhost:8000>. three.js is bundled in `lib/`, so the game wo
 - Street furniture: traffic lights, benches, bins and hydrants.
 - Day/night cycle: lit windows, stars and moon, street-lamp light on the road, car headlights.
 
+### The island
+Harbor City sits in the middle of an island about 17 km across, roughly 50 times the land of the city alone, with room for a lot of players.
+- **Frostpeak Mountains** (north): peaks over 300 m with snow caps, rocky cliffs and pine forests.
+- **Whispering Woods** (west): dense oak and pine forest.
+- **Sundown Desert** (south-west): dunes, red mesas, cactus and scrub.
+- **Blackwater Swamp** (south): murky shallow water, mossy cypress, dead trees and reeds.
+- **Greenfield Farms** (east): fields of wheat and crops, red barns and silos, and lakes.
+- **Harbor Bay** by the docks, meadows between the regions, and sandy beaches all round the coast.
+- Highways run out of the city in four directions and join a ring road (~4 km out) and a coast road (~7 km out). Traffic drives faster on them.
+- Five country towns: **Pinewood**, **Timber Creek**, **Dust Hollow**, **Bayou Springs** and **Lakeside**. Each has houses, a gas station and a mix of a 24/7 store (robbable), a burger joint, a gun shop, a clinic (you respawn at the nearest one) and a sheriff's office.
+- Cabins, farmsteads, desert trailers and swamp shacks dot the countryside.
+- Off-road driving: cars tilt with the ground and slow down on climbs. Shallow water slows you down; drive into deep water and the engine floods. On foot you can wade and swim.
+- Trees and boulders are solid. Police chase you across the fields, and the helicopter stays above the hills.
+
 ### Living the life you want
 - **Normal life**:
   - drive taxi shifts (get in any cab and press **E**)
@@ -75,7 +89,7 @@ Then open <http://localhost:8000>. three.js is bundled in `lib/`, so the game wo
 
 ### Interface and sound
 - Minimap with GPS route and gang territories.
-- Full map (**M**) with clickable waypoints and a legend.
+- Full map (**M**) of the whole island with place names, zoom, clickable waypoints and a legend. GPS routes follow the highways.
 - Synthesized sound, and saving to `localStorage`.
 
 ### Big money (high risk)
@@ -136,7 +150,7 @@ Choose **Easy**, **Medium** or **Hard** in Settings (main menu or pause menu):
 | V | Camera distance |
 | C | Call one of your cars (starter car or bought ones) |
 | J | Phone: contracts, tips and waypoints to heists |
-| M | City map (click to set a waypoint) |
+| M | Island map (click to set a waypoint) |
 | Esc / P | Pause |
 
 ## Performance
@@ -144,6 +158,7 @@ Choose **Easy**, **Medium** or **Hard** in Settings (main menu or pause menu):
 These keep the frame rate smooth:
 
 - The city is split into chunks. Only chunks within view distance are drawn, and small details only up close.
+- The countryside streams in as 640 m terrain tiles around you (one per frame, spread over two frames) and far tiles are freed, so the huge island costs about the same as a small one. Forests are instanced, and their density follows the Graphics setting.
 - Buildings, roads and props are merged into a few large meshes per chunk.
 - Street lamps and trees are drawn with GPU instancing.
 - Each car and person is built from a handful of vertex-coloured meshes. A typical frame uses about 40–170 draw calls.
@@ -158,7 +173,9 @@ index.html        UI markup, menus
 css/style.css     HUD and menu styling
 lib/              three.js (MIT)
 js/main.js        renderer, game loop, menus, save, death/arrest
-js/world.js       city generation, colliders, road graph + pathfinding
+js/world.js       city generation, colliders
+js/land.js        island layout: road network + pathfinding, biomes, terrain height
+js/terrain.js     streamed terrain tiles, vegetation, highways, country towns, water, island map
 js/textures.js    procedural canvas textures
 js/sky.js         sky dome, sun/moon, day-night cycle
 js/vehicle.js     car models, physics, collisions, traffic AI
