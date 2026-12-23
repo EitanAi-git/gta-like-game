@@ -1,6 +1,6 @@
 // Entry point: renderer setup, menus, save/load, death/arrest handling and the main loop.
 import * as THREE from 'three';
-import { G, justOpened, markOpened } from './state.js';
+import { VERSION, G, justOpened, markOpened } from './state.js';
 import { initInput, endFrame, keyPressed, requestLock, releaseLock, mouse } from './input.js';
 import { buildWorld, randomLaneSpot, groundHeight, updateWorld } from './world.js';
 import { updateInteriors } from './interiors.js';
@@ -144,6 +144,7 @@ function setupSettings(root) {
   fps.onchange = () => { G.settings.fps = fps.checked; $('fps').style.display = fps.checked ? 'block' : 'none'; };
 }
 setupSettings(menu); setupSettings(pause);
+for (const el of document.querySelectorAll('.version')) el.textContent = `Version ${VERSION}`;
 $('fps').style.display = G.settings.fps ? 'block' : 'none';
 $('btnPlay').textContent = saved ? 'CONTINUE' : 'PLAY';
 $('btnNew').style.display = saved ? 'inline-block' : 'none';
