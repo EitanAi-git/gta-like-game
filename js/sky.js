@@ -43,6 +43,7 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+const LAMP = new THREE.Color(0xffe9cc), LAMPG = new THREE.Color(0x6a5a48);
 export class Sky {
   constructor(scene, renderer) {
     this.scene = scene; this.renderer = renderer;
@@ -100,7 +101,7 @@ export class Sky {
     this.scene.fog.far = q === 'low' ? 380 : q === 'medium' ? 470 : 560;
   }
 
-  update(dt, focus, force = false) {
+  update(dt, focus, force = false) { // indoors: see interiors.js
     const t = G.tod;
     // sun elevation: rises 6h, sets 18h
     const ang = ((t - 6) / 12) * Math.PI;
@@ -122,6 +123,9 @@ export class Sky {
     this.hemi.intensity = lerp(0.85, 0.6, night);
     this.hemi.color.set(0xbfd8ff).lerp(new THREE.Color(0x4a5c98), night);
     this.hemi.groundColor.set(0x50463a).lerp(new THREE.Color(0x1a1820), night);
+    // lamps are on indoors: people inside aren't lit by moonlight only
+    this.inK = (this.inK || 0) + ((G.indoors ? night : 0) - (this.inK || 0)) * Math.min(1, dt * 5);
+    if (this.inK > 0.01) { this.hemi.intensity = lerp(this.hemi.intensity, 1.9, this.inK); this.hemi.color.lerp(LAMP, this.inK); this.hemi.groundColor.lerp(LAMPG, this.inK); }
 
     // shadow camera follows the focus point, snapped to texels to avoid shimmering
     const snap = 180 / this.sun.shadow.mapSize.x;

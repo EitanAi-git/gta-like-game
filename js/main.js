@@ -3,6 +3,11 @@ import * as THREE from 'three';
 import { G, justOpened, markOpened } from './state.js';
 import { initInput, endFrame, keyPressed, requestLock, releaseLock, mouse } from './input.js';
 import { buildWorld, randomLaneSpot, groundHeight, updateWorld } from './world.js';
+import { updateInteriors } from './interiors.js';
+import { manageBoats, updateSea } from './boats.js';
+import { updateSeaPlaces } from './islands.js';
+import { Crimes } from './crime.js';
+import { updateCulling } from './culling.js';
 import { Sky } from './sky.js';
 import { Particles } from './particles.js';
 import { initCombat, updateCombat } from './combat.js';
@@ -99,6 +104,7 @@ G.audio.setVolume(G.settings.volume);
 G.missions = new Missions(saved || {});
 G.careers = new Careers(saved || {});
 G.hustles = new Hustles(saved || {});
+G.crimes = new Crimes();
 
 // a ride right outside the safehouse
 // (the starter car is an owned car, spawned by Careers so it can be summoned later)
@@ -289,9 +295,13 @@ function frame() {
   updateVehicles(dt);
   manageTraffic(dt);
   manageParked(dt);
+  manageBoats(dt);
   updatePeds(dt);
   G.wanted.update(dt);
   G.careers.update(dt);
+  G.crimes.update(dt);
+  updateInteriors(dt);
+  updateSea(dt);
   G.hustles.update(dt);
   G.missions.update(dt);
   updatePickups(dt);
@@ -303,8 +313,10 @@ function frame() {
     }
   }
   updateCamera(dt);
+  updateCulling();
   updateWorld(camera.position, camera.far);
   updateHeadlight();
+  updateSeaPlaces(dt);
   sky.update(dt, player.worldPos());
   G.particles.update(dt);
   updateCombat(dt);

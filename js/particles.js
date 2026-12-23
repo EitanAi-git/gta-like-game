@@ -112,6 +112,13 @@ export class Particles {
   flash(p) {
     this.add.spawn({ x: p.x, y: p.y, z: p.z, life: 0.06, size: 0.7, size1: 0.3, color: COL.flash });
   }
+  foam(x, y, z, w, sp) {
+    for (let i = 0; i < 2; i++) this.normal.spawn({ x: x + (Math.random() - 0.5) * w, y, z: z + (Math.random() - 0.5) * w, vx: (Math.random() - 0.5) * 1.2, vy: 0, vz: (Math.random() - 0.5) * 1.2,
+      life: 1.4 + Math.min(1.4, sp * 0.06), size: 0.35 + w * 0.3, size1: 1 + w * 0.9, alpha: 0.5, color: COL.white, color1: COL.white, drag: 1 });
+  }
+  spray(x, y, z, vx, vz, sp) {
+    this.normal.spawn({ x, y, z, vx: vx + (Math.random() - 0.5), vy: 0.8 + Math.random() * sp * 0.06, vz: vz + (Math.random() - 0.5), life: 0.55, size: 0.25, size1: 0.9, alpha: 0.45, color: COL.white, color1: COL.white, gravity: 6 });
+  }
   tireSmoke(p) {
     this.normal.spawn({ x: p.x, y: 0.3, z: p.z, vx: (Math.random() - 0.5), vy: 0.6, vz: (Math.random() - 0.5), life: 1.2, size: 0.6, size1: 2.2, alpha: 0.3, color: COL.white, color1: COL.smoke, drag: 1 });
   }

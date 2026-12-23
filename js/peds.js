@@ -1,10 +1,11 @@
 // Pedestrians, cops, gangs, criminals and other NPCs: walking, hanging out, fleeing,
 // fighting each other or the player, ragdolls, pepper-spray/taser stuns and surrender.
 import * as THREE from 'three';
-import { G } from './state.js';
+import { G, diff, newId } from './state.js';
 import { Character, randomLook } from './character.js';
 import { clamp, rand, randInt, pick, dampAngle, damp } from './util.js';
-import { blockRect, collideCircle, groundHeight, N, HALF, CELL, lineOfSight, GANGS, gangAtBlock, blockIndex } from './world.js';
+import { floorHeight, buildingAt, waypoint } from './interiors.js';
+import { blockRect, collideCircle, groundHeight, N, HALF, CELL, lineOfSight, GANGS, gangAtBlock, blockIndex, SEA } from './world.js';
 import { crime, npcShoot, npcShootPed } from './combat.js';
 import { spawnPickup } from './pickups.js';
 
@@ -37,9 +38,12 @@ function cornerPos(i, j, k) {
 }
 const CROSS = { 0: [[-1, 0, 1], [0, -1, 3]], 1: [[1, 0, 0], [0, -1, 2]], 2: [[1, 0, 3], [0, 1, 1]], 3: [[-1, 0, 2], [0, 1, 0]] };
 
+const SEEKING = new Set(['combat', 'fight', 'scripted', 'cuffed', 'board']); // states that follow someone into a building
 export class Ped {
   constructor(kind, x, z, opts = {}) {
-    this.kind = kind;
+    this.kind = kind; this.id = newId();
+    // crime.js: offender = the incident they are wanted for, passive = runs instead of fighting police
+    this.offender = null; this.passive = false; this.cuffed = false;
     this.gang = opts.gang || null;
     let look = { ...randomLook(), ...(LOOK[kind] || {}) };
     if (kind === 'gang' && this.gang) { const g = GANGS[this.gang]; look = { ...look, shirt: g.color, cap: new THREE.Color(g.color).multiplyScalar(0.55).getHex() }; }
@@ -49,6 +53,9 @@ export class Ped {
     this.home = this.pos.clone();
     this.h = opts.h ?? rand(-3, 3);
     this.health = opts.health ?? HEALTH[kind];
+    // difficulty makes police tougher or weaker, but not when they are on your side
+    this.copK = 1;
+    if (this.isCop && !(G.career && G.career.faction === 'police' && G.career.onDuty)) { this.health *= diff().cop.hp; this.copK = diff().cop.speed; }
     this.weapon = opts.weapon ?? defaultWeapon(kind);
     this.acc = ACC[kind];
     this.state = 'idle'; this.stateT = 0; this.dead = false; this.removed = false;
@@ -94,7 +101,7 @@ export class Ped {
     if (Math.random() < 0.3) G.audio && G.audio.scream(this.pos);
   }
   scare(from) {
-    if (this.dead || this.state === 'stunned' || this.state === 'handsup' || this.state === 'waiting') return;
+    if (this.dead || this.cuffed || this.state === 'scripted' || this.state === 'stunned' || this.state === 'handsup' || this.state === 'waiting') return;
     if (this.kind === 'civ' && this.state !== 'fight') this.flee(from);
     else if (this.kind === 'gang' || this.kind === 'guard' || this.kind === 'crim') { if (!this.target) this.state = 'combat'; }
   }
@@ -102,12 +109,14 @@ export class Ped {
   surrender(t = 6) {
     if (this.dead || this.state === 'ragdoll' || this.state === 'stunned' || this.state === 'getup') return false;
     if (this.kind !== 'civ' && this.kind !== 'crim') return false;
+    if (this.cuffed) return false;
+    if (this.offender && !this.passive && Math.random() < 0.7) return false;
     if (this.kind === 'crim' && this.state === 'combat' && Math.random() < 0.6) return false;
     this.state = 'handsup'; this.stateT = t; this.speed = 0; this.char.pose('handsup');
     return true;
   }
   stun(kind, t, src) {
-    if (this.dead) return;
+    if (this.dead || this.cuffed) return;
     if (src === 'player') this.crimeFromPlayer(false);
     this.stunKind = kind; this.state = 'stunned'; this.stateT = t; this.speed = 0;
     if (kind === 'taser') this.char.setDead(true); else this.char.pose('cover');
@@ -134,6 +143,7 @@ export class Ped {
       return;
     }
     if (killed) { this.die(src); return; }
+    if (this.cuffed) return;
     if (this.state === 'stunned' || this.state === 'handsup') this.state = 'idle';
     if (this.kind === 'civ') {
       if (this.tough && src === 'player' && !opts.explosion) { this.state = 'fight'; this.aggro = true; }
@@ -145,21 +155,28 @@ export class Ped {
     if (this.dead) return;
     this.dead = true; this.state = 'dead'; this.deadT = 0; this.health = 0;
     this.char.setDead(true);
-    if (this.money > 0 && Math.random() < 0.7) spawnPickup('cash', this.pos.x + 0.5, this.pos.z, this.money, { ttl: 40 });
+    if (this.money > 0 && Math.random() < 0.7) spawnPickup('cash', this.pos.x + 0.5, this.pos.z, this.money, { ttl: 40, y: this.pos.y });
     if ((this.isCop || this.kind === 'guard' || this.kind === 'gang' || this.kind === 'crim') && this.weapon !== 'fists' && Math.random() < 0.5) {
       const w = this.weapon === 'smg' ? 'smg' : this.weapon === 'bat' ? 'bat' : this.weapon === 'knife' ? 'knife' : 'pistol';
-      spawnPickup('ammo', this.pos.x - 0.5, this.pos.z, w === 'smg' ? 30 : 12, { ttl: 40, weapon: w });
+      spawnPickup('ammo', this.pos.x - 0.5, this.pos.z, w === 'smg' ? 30 : 12, { ttl: 40, weapon: w, y: this.pos.y });
     }
   }
-  moveToward(tx, tz, speed, dt) {
-    const dx = tx - this.pos.x, dz = tz - this.pos.z, d = Math.hypot(dx, dz);
-    if (d < 0.05) { this.speed = 0; return d; }
+  // ty: height of the goal, so people use stairs. Returns the straight distance to the goal.
+  moveToward(tx, tz, speed, dt, ty = this.pos.y) {
+    if (this.swimming) speed *= 0.45;
+    let dx = tx - this.pos.x, dz = tz - this.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.05) { this.speed = 0; return dist; }
+    if (buildingAt(this.pos.x, this.pos.z) || (SEEKING.has(this.state) && buildingAt(tx, tz))) { // through doors
+      const w = waypoint(this.pos, this.pos.y, { x: tx, z: tz }, ty); dx = w.x - this.pos.x; dz = w.z - this.pos.z;
+    }
+    const d = Math.hypot(dx, dz) || 0.01;
     let mx = dx / d, mz = dz / d;
     if (this.sideT > 0) { this.sideT -= dt; const sx = -mz * this.side, sz = mx * this.side; mx = mx * 0.3 + sx; mz = mz * 0.3 + sz; const l = Math.hypot(mx, mz); mx /= l; mz /= l; }
     this.pos.x += mx * speed * dt; this.pos.z += mz * speed * dt;
     this.h = dampAngle(this.h, Math.atan2(mx, mz), 10, dt);
     this.speed = speed;
-    return d;
+    return dist;
   }
   hostileToPlayer() {
     const C = G.career, P = G.player;
@@ -168,14 +185,14 @@ export class Ped {
     if (this.isCop) return G.wanted.stars > 0;
     const d = this.pos.distanceTo(P.worldPos());
     if (this.kind === 'gang') return !!this.gang && C.faction !== this.gang && GANGS[this.gang].rival === C.faction && d < 24;
-    if (this.kind === 'crim') return C.faction === 'police' && C.onDuty && d < 30;
+    if (this.kind === 'crim') return !this.passive && !this.cuffed && C.faction === 'police' && C.onDuty && d < 30;
     return false;
   }
   hostileToPed(o) {
     if (o === this || o.dead || o.removed || o.state === 'ragdoll') return false;
     if (this.kind === 'gang' && o.kind === 'gang') return this.gang !== o.gang;
-    if (this.isCop) return o.kind === 'crim' || ((o.kind === 'gang' || o.kind === 'guard') && o.target === 'player' && G.career.faction === 'police');
-    if (this.kind === 'crim') return o.isCop;
+    if (this.isCop) return (o.kind === 'crim' && !o.passive && !o.cuffed && !o.subdued && o.state !== 'scripted') || ((o.kind === 'gang' || o.kind === 'guard') && o.target === 'player' && G.career.faction === 'police');
+    if (this.kind === 'crim') return o.isCop && !this.passive && !this.cuffed;
     if (this.kind === 'gang' && this.target === null && o.isCop) return false;
     return false;
   }
@@ -242,7 +259,7 @@ export class Ped {
         this.vel.y -= 20 * dt;
         this.pos.addScaledVector(this.vel, dt);
         this.char.body.rotation.x += this.spin * dt;
-        const gy = groundHeight(this.pos.x, this.pos.z);
+        const gy = Math.max(floorHeight(this.pos.x, this.pos.z, this.pos.y), SEA - 1.5);
         if (this.pos.y <= gy && this.vel.y < 0) {
           this.pos.y = gy;
           if (this.vel.length() > 4) { this.vel.y = -this.vel.y * 0.25; this.vel.x *= 0.5; this.vel.z *= 0.5; }
@@ -256,10 +273,22 @@ export class Ped {
       }
       case 'getup':
         if (this.stateT <= 0) {
-          this.char.setDead(false); this.char.setWeapon(this.weapon);
-          if (this.kind === 'civ') this.flee(pp); else this.state = 'combat';
+          this.char.setDead(false); this.char.setWeapon(this.cuffed ? null : this.weapon);
+          if (this.cuffed) { this.state = 'cuffed'; this.char.pose('cuffed'); }
+          else if (this.kind === 'civ') this.flee(pp); else this.state = 'combat';
         }
         break;
+      case 'scripted': break; // crime.js moves them
+      case 'cuffed': {
+        // walks along with whoever arrested them, or waits to be collected
+        const o = this.escortBy, pl = G.crimes && G.crimes.escort === this;
+        const to = pl ? G.player.pos : o && !o.dead && !o.removed ? o.pos : null;
+        this.speed = 0;
+        if (to && Math.hypot(to.x - this.pos.x, to.z - this.pos.z) > 1.5) this.moveToward(to.x, to.z, Math.hypot(to.x - this.pos.x, to.z - this.pos.z) > 4 ? 5.5 : 2.4, dt, to.y);
+        if (o && o.removed) this.remove();
+        if (!to && (this.leaveT = (this.leaveT ?? 20) - dt) <= 0 && (this.leaveT < -40 || !inView(this.pos.x, this.pos.z, pp, 60))) this.remove();
+        break;
+      }
       case 'idle': case 'waiting':
         this.speed = 0;
         break;
@@ -281,7 +310,9 @@ export class Ped {
     const still = this.state === 'ragdoll' || this.state === 'dead' || this.state === 'getup' || (this.state === 'stunned' && this.stunKind === 'taser');
     if (!still) {
       collideCircle(this.pos, 0.32, this.pos.y);
-      this.pos.y = damp(this.pos.y, groundHeight(this.pos.x, this.pos.z), 20, dt);
+      const fy = floorHeight(this.pos.x, this.pos.z, this.pos.y);
+      this.pos.y = damp(this.pos.y, Math.max(fy, SEA - 1.3), 20, dt); // swim in deep water
+      this.swimming = fy < SEA - 1.3;
       if (this.speed > 1) {
         this.stuckT += dt;
         if (this.stuckT > 0.8) {
@@ -292,11 +323,12 @@ export class Ped {
     }
     const r = this.char.root;
     r.position.copy(this.pos); r.rotation.y = this.h;
-    r.visible = G.camera.position.distanceTo(this.pos) < 140;
+    r.visible = !this.hidden && !this.indoorsHidden && G.camera.position.distanceTo(this.pos) < 140;
     if (!r.visible) return;
     if (!still && this.state !== 'stunned' && this.state !== 'handsup') {
       const aiming = this.state === 'combat' && !MELEE[this.weapon] && this.speed < 0.5;
-      this.char.animate(dt, this.speed, aiming, this.weapon === 'smg' || this.weapon === 'rifle' || this.weapon === 'shotgun');
+      this.char.animate(dt, this.speed, aiming || (this.state === 'scripted' && !MELEE[this.weapon] && this.kind === 'crim' && this.speed < 0.5), this.weapon === 'smg' || this.weapon === 'rifle' || this.weapon === 'shotgun');
+      if (this.cuffed) { this.char.armL.rotation.set(0.55, 0, 0.45); this.char.armR.rotation.set(0.55, 0, -0.45); }
     }
   }
   targetPos() {
@@ -325,7 +357,7 @@ export class Ped {
     if (vsPlayer && this.isCop && this.car && !this.car.dead && !this.car.removed && P.vehicle && d > 35 && this.pos.distanceTo(this.car.pos) < 60) { this.state = 'board'; return; }
     const arrest = vsPlayer && this.isCop && G.wanted.stars <= 1 && !P.shotCops;
     if (MELEE[this.weapon] || arrest || this.state === 'fight') {
-      if (d > 1.2) this.moveToward(tp.x, tp.z, arrest ? 4.8 : 5, dt);
+      if (d > 1.2) this.moveToward(tp.x, tp.z, (arrest ? 4.8 : 5) * this.copK, dt, tp.y);
       else {
         this.speed = 0; this.h = Math.atan2(dx, dz);
         this.punchT -= dt;
@@ -344,7 +376,7 @@ export class Ped {
     }
     const los = d < 70 && lineOfSight(this.pos.x, this.pos.y + 1.6, this.pos.z, tp.x, tp.y + 1.1, tp.z);
     const ideal = this.kind === 'swat' ? 16 : 13;
-    if (!los || d > ideal + 8) this.moveToward(tp.x, tp.z, 5, dt);
+    if (!los || d > ideal + 8) this.moveToward(tp.x, tp.z, this.isCop && !vsPlayer ? 8 : 5 * this.copK, dt, tp.y); // officers sprint after criminals
     else { this.speed = 0; this.h = dampAngle(this.h, Math.atan2(dx, dz), 12, dt); }
     this.fireT -= dt;
     if (this.fireT <= 0 && los && d < 60) {
@@ -353,7 +385,7 @@ export class Ped {
       else this.fireT = rand(0.7, 1.3);
       const fx = Math.sin(this.h), fz = Math.cos(this.h);
       const muzzle = new THREE.Vector3(this.pos.x + fx * 0.6 - fz * 0.25, this.pos.y + 1.45, this.pos.z + fz * 0.6 + fx * 0.25);
-      if (vsPlayer) npcShoot(muzzle, this.acc, NPC_DMG[w] || 8, w);
+      if (vsPlayer) npcShoot(muzzle, this.acc, NPC_DMG[w] || 8, w, this.isCop);
       else npcShootPed(muzzle, this.target, this.acc, NPC_DMG[w] || 8, w);
     }
   }
@@ -400,7 +432,8 @@ export function updatePeds(dt) {
       if (Math.abs(p.pos.x - v.pos.x) > reach || Math.abs(p.pos.z - v.pos.z) > reach) continue;
       const l = v.toLocal(p.pos.x, p.pos.z), hw = v.T.wid / 2 + 0.3, hl = v.T.len / 2 + 0.3;
       if (Math.abs(l.lx) >= hw || Math.abs(l.lz) >= hl) continue;
-      if (sp > 4.5) {
+      // nudging a cop with a slow car is an accident, not an attack
+      if (sp > (p.isCop && v.driver === 'player' && G.wanted.stars === 0 ? 7 : 4.5)) {
         const src = v.driver === 'player' ? 'player' : 'npc';
         const fl = new THREE.Vector3(v.vx * 0.9 + (Math.random() - 0.5) * 3, 3 + sp * 0.22, v.vz * 0.9 + (Math.random() - 0.5) * 3);
         p.takeDamage(sp * sp * 0.6, src, null, { fling: fl, vehicle: true });
@@ -427,7 +460,9 @@ export function updatePeds(dt) {
     if (p.kind === 'civ' && !p.mission) { civs++; if (d > 150) p.remove(); }
     if (p.kind === 'gang' && !p.mission) { gangs++; if (d > 170) p.remove(); }
     if (p.dead && (p.deadT > 45 || (p.deadT > 8 && d > 60))) p.remove();
-    if (!p.mission && (p.isCop || p.kind === 'guard' || p.kind === 'crim') && G.wanted.stars === 0 && d > 90 && !p.target) p.remove();
+    if (!p.mission && (p.isCop || p.kind === 'guard' || p.kind === 'crim') && G.wanted.stars === 0 && d > (p.offender || p.unit ? 330 : 90) && !p.target) p.remove();
+    if (!p.mission && p.cuffed && d > 90) p.remove();
+    if (p.unit && p.state === 'leave' && d > 80) p.remove();
   }
   spawnT -= dt;
   if (civs < desired && spawnT <= 0) {

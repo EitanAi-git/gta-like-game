@@ -29,7 +29,7 @@ export function spawnPickup(type, x, z, amount = 0, opts = {}) {
   else if (type === 'health') { const b = new THREE.Mesh(geo.box, m.white); const a = new THREE.Mesh(geo.crossA, m.red); a.position.z = 0.26; const c = new THREE.Mesh(geo.crossB, m.red); c.position.z = 0.26; g.add(b, a, c); }
   else if (type === 'armor') g.add(new THREE.Mesh(geo.shield, m.blue));
   else g.add(new THREE.Mesh(geo.box, m.ammo));
-  const y = groundHeight(x, z);
+  const y = opts.y ?? groundHeight(x, z);
   g.position.set(x, y + 0.6, z);
   G.scene.add(g);
   const p = { type, amount, mesh: g, pos: g.position, baseY: y + 0.6, ttl: opts.ttl ?? 60, respawn: opts.respawn || 0, spawnX: x, spawnZ: z, hidden: false, hideT: 0, weapon: opts.weapon };
@@ -51,7 +51,7 @@ export function updatePickups(dt) {
     if (!p.respawn) { p.ttl -= dt; if (p.ttl <= 0) { p.dead = true; continue; } }
     if (P.dead) continue;
     const r = P.vehicle ? 2.8 : 1.4;
-    if (Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z) > r || Math.abs(p.pos.y - pp.y) > 3) continue;
+    if (Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z) > r || Math.abs(p.pos.y - pp.y) > 2.2) continue;
     let ok = true;
     if (p.type === 'cash') { P.addMoney(p.amount); G.hud.notify('+' + fmtMoney(p.amount), '#7dff8a'); }
     else if (p.type === 'health') { if (P.health >= 100) ok = false; else { P.health = 100; G.hud.notify('Health restored', '#ff8080'); } }

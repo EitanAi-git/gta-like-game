@@ -1,8 +1,8 @@
 // Vehicles: procedural models, arcade physics, collisions, damage and traffic AI.
 import * as THREE from 'three';
-import { G } from './state.js';
+import { G, newId } from './state.js';
 import { clamp, wrapAngle, rand, pick, damp } from './util.js';
-import { collideCircle, groundHeight, neighbors, roadC, LANE, randomLaneSpot } from './world.js';
+import { collideCircle, groundHeight, neighbors, roadC, LANE, randomLaneSpot, SEA, LAND } from './world.js';
 import { explosion, crime } from './combat.js';
 import { mergeColored } from './geom.js';
 import { radialTexture } from './textures.js';
@@ -150,24 +150,28 @@ function buildModel(T, color) {
   return { root, body, wheels, fronts, bodyMat, tailMat, red, blue, beam };
 }
 
-let nextId = 1;
+let nextId = 1, BoatClass = null;
+export const setBoatClass = (c) => { BoatClass = c; }; // boats.js registers itself (it extends Vehicle)
+export const makeVehicle = (type, ...a) => new (TYPES[type].boat ? BoatClass : Vehicle)(type, ...a);
 export class Vehicle {
   constructor(type, x, z, h, color) {
     this.id = nextId++;
     this.type = type; this.T = TYPES[type];
     color = color ?? this.T.color ?? pick(COLORS);
-    this.m = buildModel(this.T, color); this.root = this.m.root;
+    this.m = this.makeModel(color); this.root = this.m.root;
     G.scene.add(this.root);
     this.pos = new THREE.Vector3(x, groundHeight(x, z), z);
     this.h = h; this.vx = 0; this.vz = 0; this.av = 0;
     this.speed = 0; this.slip = 0; this.steerVis = 0;
     this.health = this.T.hp; this.dead = false; this.burning = false; this.burnT = 0; this.smokeT = 0;
+    this.id = newId();
     this.ctrl = { throttle: 0, steer: 0, handbrake: false };
-    this.driver = null; this.ai = null; this.siren = false; this.parked = false; this.mission = false;
+    this.driver = null; this.ai = null; this.siren = false; this.parked = false; this.mission = false; this.speedK = 1;
     this.pitch = 0; this.roll = 0; this.lastVF = 0; this.deadT = 0; this.removed = false;
     this.I = (this.T.len ** 2 + this.T.wid ** 2) / 12;
     this.updateVisual(0.016);
   }
+  makeModel(color) { return buildModel(this.T, color); }
   get isPolice() { return !!this.T.police; }
   get absSpeed() { return Math.hypot(this.vx, this.vz); }
   // Collision circles along the car's length.
@@ -186,12 +190,13 @@ export class Vehicle {
     const T = this.T, c = this.ctrl;
     const fx = Math.sin(this.h), fz = Math.cos(this.h), rx = -fz, rz = fx;
     let vF = this.vx * fx + this.vz * fz, vR = this.vx * rx + this.vz * rz;
-    const canDrive = !this.dead && !this.burning && !!this.driver;
-    const thr = canDrive ? c.throttle : 0;
+    const canDrive = !this.dead && !this.burning && !!this.driver && !this.flooded;
+    const outside = Math.abs(this.pos.x) > LAND || Math.abs(this.pos.z) > LAND;
+    const thr = canDrive ? c.throttle * (this.depth > 1.1 ? 0.25 : this.depth > 0.5 ? 0.6 : 1) : 0;
     this.braking = false;
     if (thr > 0.01) {
       if (vF < -0.5) { vF = Math.min(0, vF + T.brake * thr * dt); this.braking = true; }
-      else vF += T.accel * thr * Math.max(0, 1 - Math.pow(Math.max(vF, 0) / T.maxSpeed, 2)) * dt;
+      else { const k = this.driver === 'cop' ? this.speedK : 1; vF += T.accel * k * thr * Math.max(0, 1 - Math.pow(Math.max(vF, 0) / (T.maxSpeed * k), 2)) * dt; }
     } else if (thr < -0.01) {
       if (vF > 0.5) { vF = Math.max(0, vF + T.brake * thr * dt); this.braking = true; }
       else { vF += T.accel * 0.7 * thr * dt; vF = Math.max(vF, -T.maxSpeed * 0.3); }
@@ -213,16 +218,30 @@ export class Vehicle {
     yawRate = clamp(yawRate, -maxYaw, maxYaw) * (canDrive && c.handbrake ? 1.7 : 1);
     this.av = damp(this.av, yawRate, 9, dt);
     this.h = wrapAngle(this.h + this.av * dt);
+    let gh = groundHeight(this.pos.x, this.pos.z);
+    this.depth = 0;
+    if (outside) {
+      // hills: gravity pulls the car back on climbs, and water slows / floods it
+      const L = T.len * 0.45, hf = groundHeight(this.pos.x + fx * L, this.pos.z + fz * L), hb = groundHeight(this.pos.x - fx * L, this.pos.z - fz * L);
+      vF -= 9.8 * Math.sin(Math.atan2(hf - hb, 2 * L)) * dt;
+      const depth = (this.depth = SEA - gh);
+      if (depth > 0.25) {
+        const drag = depth > 1.1 ? 2.6 : depth * 1.6;
+        vF *= Math.exp(-drag * dt); vR *= Math.exp(-drag * dt);
+        if (Math.abs(vF) > 3 && Math.random() < 0.3) G.particles.tireSmoke({ x: this.pos.x + fx * L, z: this.pos.z + fz * L });
+        if (depth > 1.4 && !this.flooded) { this.floodT = (this.floodT || 0) + dt; if (this.floodT > 2.5) { this.flooded = true; if (this.driver === 'player') G.hud.notify('The engine flooded: get out and swim!', '#9fd0ff'); } }
+      }
+    }
     this.vx = fx * vF + rx * vR; this.vz = fz * vF + rz * vR;
     this.pos.x += this.vx * dt; this.pos.z += this.vz * dt;
     this.speed = vF; this.slip = vR;
-    this.pos.y = damp(this.pos.y, groundHeight(this.pos.x, this.pos.z), 14, dt);
+    this.pos.y = damp(this.pos.y, gh, 14, dt);
   }
   collideStatic() {
     const fx = Math.sin(this.h), fz = Math.cos(this.h), r = this.T.wid / 2;
     for (const off of this.circleOffsets()) {
       const p = { x: this.pos.x + fx * off, z: this.pos.z + fz * off }, ox = p.x, oz = p.z;
-      const hit = collideCircle(p, r, this.pos.y + 0.3);
+      const hit = collideCircle(p, r, this.pos.y + 0.3, true);
       if (!hit) continue;
       this.pos.x += p.x - ox; this.pos.z += p.z - oz;
       const pvx = this.vx + this.av * fz * off, pvz = this.vz - this.av * fx * off;
@@ -235,10 +254,11 @@ export class Vehicle {
       }
     }
   }
-  impact(speed, x, z, other) {
+  // by: how fast (m/s) the other car drove into this one, 0 if this car did the hitting
+  impact(speed, x, z, other, by = speed) {
     if (speed < 4) return;
     const dmg = Math.min(380, speed * speed * 1.1);
-    this.damage(dmg, other ? (other.driver === 'player' ? 'player' : 'npc') : 'crash');
+    this.damage(dmg, other ? (other.driver === 'player' && by > 0 ? 'player' : 'npc') : 'crash', by);
     if (speed > 6) {
       G.particles.sparks({ x, y: this.pos.y + 0.6, z }, Math.min(20, speed));
       G.audio && G.audio.crash(Math.min(1, speed / 25), this.pos);
@@ -246,10 +266,10 @@ export class Vehicle {
     if (this.driver === 'player') G.cam.shake = Math.min(1, G.cam.shake + speed * 0.03);
     if (this.ai && this.ai.onHit) this.ai.onHit(other);
   }
-  damage(amount, src) {
+  damage(amount, src, ram = null) {
     if (this.dead) return;
     this.health -= amount;
-    if (src === 'player' && this.isPolice && amount > 15) crime('copcar', this.pos);
+    if (src === 'player' && this.isPolice) { if (ram !== null) G.wanted.copRam(ram, this); else if (amount > 15) crime('copcar', this.pos); }
     if (this.ai && this.ai.onHit && src === 'player') this.ai.onHit('player');
     if (this.health <= 0 && !this.burning) { this.burning = true; this.burnT = 4 + Math.random() * 2; this.lastSrc = src; }
     if (amount > 600) this.explode(src);
@@ -268,10 +288,19 @@ export class Vehicle {
   updateVisual(dt) {
     const m = this.m;
     const camD = G.camera.position.distanceTo(this.pos);
-    this.root.visible = camD < 300;
+    this.root.visible = !this.hidden && camD < 300;
     if (!this.root.visible) return;
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.h;
+    // tilt with the terrain outside the (flat) city
+    let tp = 0, tr = 0;
+    if (Math.abs(this.pos.x) > LAND || Math.abs(this.pos.z) > LAND) {
+      const fx = Math.sin(this.h), fz = Math.cos(this.h), L = this.T.len * 0.45, W = this.T.wid * 0.45, x = this.pos.x, z = this.pos.z;
+      tp = -Math.atan2(groundHeight(x + fx * L, z + fz * L) - groundHeight(x - fx * L, z - fz * L), 2 * L);
+      tr = Math.atan2(groundHeight(x + fz * W, z - fx * W) - groundHeight(x - fz * W, z + fx * W), 2 * W);
+    }
+    this.tPitch = damp(this.tPitch || 0, tp, 10, dt); this.tRoll = damp(this.tRoll || 0, tr, 10, dt);
+    this.root.rotation.order = 'YXZ'; this.root.rotation.x = this.tPitch; this.root.rotation.z = this.tRoll;
     const accel = (this.speed - this.lastVF) / Math.max(dt, 1e-3); this.lastVF = this.speed;
     this.pitch = damp(this.pitch, clamp(-accel * 0.0035, -0.05, 0.05), 6, dt);
     this.roll = damp(this.roll, clamp(this.av * this.speed * 0.0035, -0.07, 0.07), 6, dt);
@@ -332,14 +361,15 @@ export class TrafficAI {
     const d1 = { x: Math.sign(b.i - a.i), z: Math.sign(b.j - a.j) }, r1 = { x: -d1.z, z: d1.x };
     const d2 = { x: Math.sign(c.i - b.i), z: Math.sign(c.j - b.j) }, r2 = { x: -d2.z, z: d2.x };
     this.d1 = d1;
+    this.hwy = a.i < 0 || a.j < 0 || a.i > 28 || a.j > 28;
     this.S = { x: roadC(a.i) + r1.x * LANE, z: roadC(a.j) + r1.z * LANE };
     const bx = roadC(b.i), bz = roadC(b.j);
     this.turning = !(d2.x === d1.x && d2.z === d1.z);
     this.P = this.turning ? { x: bx + (r1.x + r2.x) * LANE, z: bz + (r1.z + r2.z) * LANE } : { x: bx + r1.x * LANE, z: bz + r1.z * LANE };
     this.segLen = (this.P.x - this.S.x) * d1.x + (this.P.z - this.S.z) * d1.z;
   }
-  onHit(other) { if (other === 'player' || (other && other.driver === 'player')) this.panic = 12; }
-  obstacle() {
+  onHit(other) { if (this.v.isPolice) return; if (other === 'player' || (other && other.driver === 'player')) this.panic = 12; }
+  obstacle(peopleOnly = false) {
     const v = this.v, fx = Math.sin(v.h), fz = Math.cos(v.h), range = 6 + Math.abs(v.speed) * 1.4;
     let best = Infinity;
     const check = (x, z, w) => {
@@ -347,7 +377,7 @@ export class TrafficAI {
       if (lz < 1 || lz > range) return;
       if (Math.abs(dx * fz - dz * fx) < w) best = Math.min(best, lz);
     };
-    for (const o of G.vehicles) if (o !== v && !o.removed) check(o.pos.x, o.pos.z, 2.3);
+    if (!peopleOnly) for (const o of G.vehicles) if (o !== v && !o.removed) check(o.pos.x, o.pos.z, 2.3);
     for (const p of G.peds) if (!p.dead && p.state !== 'ragdoll' && !p.inCar) check(p.pos.x, p.pos.z, 1.7);
     const P = G.player; if (!P.vehicle && !P.dead) check(P.pos.x, P.pos.z, 1.7);
     return best;
@@ -362,13 +392,13 @@ export class TrafficAI {
     const tx = this.S.x + this.d1.x * look, tz = this.S.z + this.d1.z * look;
     const diff = wrapAngle(Math.atan2(tx - x, tz - z) - v.h);
     v.ctrl.steer = clamp(diff * 2.5, -1, 1);
-    let target = this.panic > 0 ? 24 : this.cruise;
+    let target = this.panic > 0 ? 24 : this.cruise * (this.hwy ? 1.9 : 1);
     const remain = this.segLen - t;
     if (this.turning && remain < 30) target = Math.min(target, 6.5 + remain * 0.2);
     if (Math.abs(diff) > 0.5) target = Math.min(target, 6);
     if (this.ignoreT > 0) this.ignoreT -= dt;
-    else {
-      const ob = this.obstacle();
+    {
+      const ob = this.obstacle(this.ignoreT > 0); // even an impatient driver doesn't run people over
       if (ob < Infinity) target = Math.min(target, Math.max(0, (ob - 5) * 0.9));
     }
     this.honkT -= dt;
@@ -400,12 +430,13 @@ function collidePair(a, b) {
     b.pos.x -= nx * pen * wb; b.pos.z -= nz * pen * wb;
     const vrel = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;
     if (vrel < 0) {
+      const aIn = Math.max(0, -(a.vx * nx + a.vz * nz)), bIn = Math.max(0, b.vx * nx + b.vz * nz); // who drove into whom
       const j = (-(1.25) * vrel) / (1 / ma + 1 / mb);
       a.vx += (nx * j) / ma; a.vz += (nz * j) / ma; b.vx -= (nx * j) / mb; b.vz -= (nz * j) / mb;
       a.av += (((nx * j) / ma) * afz * oa - ((nz * j) / ma) * afx * oa) / a.I * 0.5;
       b.av -= (((nx * j) / mb) * bfz * ob - ((nz * j) / mb) * bfx * ob) / b.I * 0.5;
       const cx = (ax + bx) / 2, cz = (az + bz) / 2;
-      a.impact(-vrel * wa * 1.4, cx, cz, b); b.impact(-vrel * wb * 1.4, cx, cz, a);
+      a.impact(-vrel * wa * 1.4, cx, cz, b, bIn > aIn ? bIn : 0); b.impact(-vrel * wb * 1.4, cx, cz, a, aIn > bIn ? aIn : 0);
     }
   }
 }
@@ -474,7 +505,7 @@ export function manageParked(dt) {
       s.rolled = true;
       if (s.v || Math.random() > (s.police ? 0.9 : 0.55)) continue;
       if (G.vehicles.some((v) => Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < 5)) continue;
-      const v = new Vehicle(s.police ? 'police' : pick(PARK_TYPES), s.x, s.z, s.h);
+      const v = makeVehicle(s.boat || (s.police ? 'police' : pick(PARK_TYPES)), s.x, s.z, s.h);
       v.parked = true; v.spot = s; s.v = v; G.vehicles.push(v);
     } else if (d > 240) {
       s.rolled = false;

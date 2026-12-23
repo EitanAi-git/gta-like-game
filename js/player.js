@@ -4,7 +4,11 @@ import { G, diff } from './state.js';
 import { Character } from './character.js';
 import { key, keyPressed, mouse, analog } from './input.js';
 import { clamp, damp, dampAngle, lerp, wrapAngle } from './util.js';
-import { collideCircle, groundHeight, rayBuildings } from './world.js';
+import { inCity } from './land.js';
+import { rayTrunks } from './terrain.js';
+import { floorHeight, buildingAt } from './interiors.js';
+import { seatPlayer } from './boats.js';
+import { deckAt, collideCircle, groundHeight, rayBuildings, SEA } from './world.js';
 import { WEAPONS, WEAPON_ORDER, raycast, applyHit, tracer, muzzleFlash, crime, fireRocket, sprayCone, taserShot } from './combat.js';
 import { spawnPed, scareNear } from './peds.js';
 import { spawnPickup } from './pickups.js';
@@ -179,7 +183,7 @@ export class Player {
     if (v.crew) v.crew = null;
     if (v.owned) G.hud.notify('Your ' + v.T.name, '#7fd3ff');
     v.driver = 'player'; v.ai = null; v.parked = false; v.siren = false;
-    this.vehicle = v; this.char.root.visible = false;
+    this.vehicle = v; this.char.root.visible = !!v.T.boat;
     G.hud.showCarName(v.T.name);
     G.audio && G.audio.door();
     G.cam.lastMouse = -10;
@@ -190,14 +194,19 @@ export class Player {
     if (!force && v.absSpeed > 12) return;
     const left = { x: Math.cos(v.h), z: -Math.sin(v.h) };
     let placed = null;
-    for (const side of [1, -1, 0]) {
+    if (v.T.boat) for (let r = 0.75; r < 3.2 && !placed; r += 0.6) for (const side of [1, -1]) { // step onto a pier if there is one
+      const o = side * (v.T.wid / 2 + r), p = { x: v.pos.x + left.x * o, z: v.pos.z + left.z * o }; if (deckAt(p.x, p.z)) { placed = p; break; }
+    }
+    if (!placed) for (const side of [1, -1, 0]) {
       const off = side === 0 ? { x: Math.sin(v.h) * (v.T.len / 2 + 1), z: Math.cos(v.h) * (v.T.len / 2 + 1) } : { x: left.x * side * (v.T.wid / 2 + 0.75), z: left.z * side * (v.T.wid / 2 + 0.75) };
       const p = { x: v.pos.x + off.x, z: v.pos.z + off.z }, ox = p.x, oz = p.z;
       collideCircle(p, 0.35, 0);
       if (Math.hypot(p.x - ox, p.z - oz) < 0.2) { placed = p; break; }
     }
     if (!placed) placed = { x: v.pos.x + left.x * (v.T.wid / 2 + 0.75), z: v.pos.z + left.z * (v.T.wid / 2 + 0.75) };
-    this.pos.set(placed.x, groundHeight(placed.x, placed.z), placed.z);
+    const dk = v.T.boat && deckAt(placed.x, placed.z);
+    this.pos.set(placed.x, dk ? dk.y : Math.max(groundHeight(placed.x, placed.z), SEA - 1.3), placed.z);
+    this.char.root.rotation.set(0, this.h, 0); this.char.legL.rotation.x = this.char.legR.rotation.x = 0;
     this.h = v.h; this.vx = v.vx * 0.3; this.vz = v.vz * 0.3;
     v.driver = null; v.ctrl.throttle = 0; v.ctrl.steer = 0; v.ctrl.handbrake = true;
     this.vehicle = null; this.char.root.visible = true;
@@ -266,7 +275,7 @@ export class Player {
     if (keyPressed('KeyG') && v.isPolice) { v.siren = !v.siren; G.hud.notify(v.siren ? 'Siren on' : 'Siren off', '#9fd0ff'); }
     if (keyPressed('KeyF') || keyPressed('Enter')) this.exitVehicle();
     this.pos.copy(v.pos); this.h = v.h; this.moveSpeed = v.absSpeed;
-    this.char.root.position.copy(v.pos);
+    if (!v.T.boat) this.char.root.position.copy(v.pos);
   }
 
   updateOnFoot(dt) {
@@ -281,7 +290,9 @@ export class Player {
     const l = Math.hypot(wx, wz); if (l > 0) { wx /= l; wz /= l; }
     const aiming = mouse.right && !WEAPONS[this.cur].melee;
     const sprint = key('ShiftLeft') || key('ShiftRight') || stickMag > 0.93;
-    const speed = aiming ? 2.6 : sprint ? 7.4 : analog.active && stickMag > 0.15 ? 4.6 * clamp(stickMag * 1.4, 0.4, 1) : 4.6;
+    let speed = aiming ? 2.6 : sprint ? 7.4 : analog.active && stickMag > 0.15 ? 4.6 * clamp(stickMag * 1.4, 0.4, 1) : 4.6;
+    if (this.swimming) speed *= sprint ? 0.42 : 0.5;
+    else if (this.wading) speed *= 0.75;
     const resp = this.onGround ? 12 : 2;
     if (this.stunT <= 0) { this.vx = damp(this.vx, wx * speed, resp, dt); this.vz = damp(this.vz, wz * speed, resp, dt); }
     else { this.vx = damp(this.vx, 0, 3, dt); this.vz = damp(this.vz, 0, 3, dt); }
@@ -291,8 +302,11 @@ export class Player {
     if (aiming || recentlyShot) this.h = dampAngle(this.h, cam.yaw, 20, dt);
     else if (l > 0 && this.stunT <= 0) this.h = dampAngle(this.h, Math.atan2(wx, wz), 12, dt);
     // jump / gravity
-    const gy = groundHeight(this.pos.x, this.pos.z);
-    if (this.onGround && keyPressed('Space') && this.stunT <= 0) { this.vy = 5.6; this.onGround = false; }
+    let gy = floorHeight(this.pos.x, this.pos.z, this.pos.y);
+    // deep water: swim at the surface; shallow water slows you down
+    this.swimming = gy < SEA - 1.3; this.wading = !this.swimming && gy < SEA - 0.35;
+    if (this.swimming) gy = SEA - 1.3;
+    if (this.onGround && keyPressed('Space') && this.stunT <= 0 && !this.swimming) { this.vy = 5.6; this.onGround = false; }
     this.vy -= 18 * dt; this.pos.y += this.vy * dt;
     if (this.pos.y <= gy) { this.pos.y = gy; this.vy = 0; this.onGround = true; }
     else if (this.onGround && this.pos.y - gy < 0.25) this.pos.y = gy;
@@ -351,7 +365,7 @@ export function updateCamera(dt) {
   let dist;
   if (v) {
     pivot.set(v.pos.x, v.pos.y + v.T.hgt + 0.45, v.pos.z);
-    dist = [0.7, 1, 1.45][c.mode] * (4.2 + v.T.len);
+    dist = [0.7, 1, 1.45][c.mode] * (4.2 + (v.T.cam || v.T.len));
     if (G.time - c.lastMouse > 1.3 && Math.abs(v.speed) > 2) {
       c.yaw = dampAngle(c.yaw, v.speed > 0 ? v.h : v.h, 2.6, dt);
       c.pitch = damp(c.pitch, 0.2, 2, dt);
@@ -360,17 +374,20 @@ export function updateCamera(dt) {
     const rx = -Math.cos(c.yaw), rz = Math.sin(c.yaw), sh = 0.4 + c.aim * 0.3;
     const py = P.dead || P.stunT > 0 ? 0.6 : 1.55;
     pivot.set(P.pos.x + rx * sh, P.pos.y + py, P.pos.z + rz * sh);
-    dist = lerp([2.4, 3.4, 5][c.mode], 1.5, c.aim);
+    const inside = buildingAt(P.pos.x, P.pos.z) ? 1 : 0; c.inside = damp(c.inside ?? 0, inside, 6, dt);
+    dist = lerp(lerp([2.4, 3.4, 5][c.mode], [1.8, 2.3, 2.9][c.mode], c.inside), 1.5, c.aim); // closer indoors
   }
+  if (v && v.T.boat) seatPlayer(P, dt);
   const cp = Math.cos(c.pitch);
   fwd.set(Math.sin(c.yaw) * cp, -Math.sin(c.pitch), Math.cos(c.yaw) * cp);
   back.copy(fwd).negate();
-  const t = rayBuildings(pivot, back, dist + 0.3);
+  let t = rayBuildings(pivot, back, dist + 0.3, true);
+  if (!inCity(pivot.x, pivot.z)) t = Math.min(t, rayTrunks(pivot, back, dist + 0.3));
   const d = Math.max(0.5, Math.min(dist, t - 0.3));
   c.dist = d < c.dist ? d : damp(c.dist, d, 5, dt);
   cam.position.copy(pivot).addScaledVector(back, c.dist);
   if (!v && !P.dead) P.char.root.visible = c.dist > 0.8; // hide the player when the camera is pushed into them
-  const gy = groundHeight(cam.position.x, cam.position.z) + 0.25;
+  const gy = Math.max(floorHeight(cam.position.x, cam.position.z, cam.position.y), SEA) + 0.25;
   if (cam.position.y < gy) cam.position.y = gy;
   look.copy(pivot).add(fwd);
   if (c.shake > 0) {

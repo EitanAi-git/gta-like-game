@@ -4,10 +4,12 @@ import * as THREE from 'three';
 import { G } from './state.js';
 import { keyPressed } from './input.js';
 import { Marker } from './missions.js';
-import { Vehicle, TrafficAI, TYPES } from './vehicle.js';
+import { seaPlaces, nearestSite, moorOwned } from './boats.js';
+import { Vehicle, makeVehicle, TrafficAI, TYPES } from './vehicle.js';
 import { spawnPed, randomSidewalkSpot } from './peds.js';
 import { WEAPONS } from './combat.js';
 import { GANGS, gangAtBlock, randomLaneSpot, blockRect, N } from './world.js';
+import { CRIME_TYPES } from './crime.js';
 import { fmtMoney, pick, rand, randInt } from './util.js';
 
 export const CAR_PRICES = { compact: 9000, sedan: 16000, van: 14000, taxi: 12000, pickup: 22000, muscle: 38000, sports: 95000, super: 220000 };
@@ -49,12 +51,14 @@ export class Careers {
     const place = (pos, color, icon, label, fn, opts = {}) => this.places.push({ pos, marker: new Marker(pos, color, { icon, radius: opts.radius || 1, height: opts.height, label }), fn, label, car: opts.car });
     for (const p of poi.police) place(p.pos, 0x4f8cff, 'P', 'Police', () => this.policeMenu());
     for (const k in poi.hangouts) place(poi.hangouts[k], GANGS[k].color, 'X', GANGS[k].name, () => this.gangMenu(k));
-    for (const p of poi.gunshops) place(p, 0x40ff80, 'G', 'Gun shop', () => this.gunMenu());
-    for (const p of poi.hardware) place(p, 0x40ff80, 'T', 'Tools & Sports', () => this.toolsMenu());
-    for (const p of poi.clothing) place(p, 0xff7ac8, 'C', 'Clothes', () => this.clothesMenu());
-    for (const p of poi.burgers) place(p, 0xffa040, 'F', 'Food', () => this.foodMenu());
-    place(poi.dealer.pos, 0x7fd3ff, 'D', 'Car dealer', () => this.dealerMenu());
+    for (const p of poi.gunshops) place(p.counter || p, 0x40ff80, 'G', 'Gun shop', () => this.gunMenu());
+    for (const p of poi.hardware) place(p.counter || p, 0x40ff80, 'T', 'Tools & Sports', () => this.toolsMenu());
+    for (const p of poi.clothing) place(p.counter || p, 0xff7ac8, 'C', 'Clothes', () => this.clothesMenu());
+    for (const p of poi.burgers) place(p.counter || p, 0xffa040, 'F', 'Food', () => this.foodMenu());
+    place(poi.dealer.pos.counter || poi.dealer.pos, 0x7fd3ff, 'D', 'Car dealer', () => this.dealerMenu());
     for (const pr of poi.properties) place(pr.pos, 0x7dff8a, 'H', pr.name, () => this.propertyMenu(pr));
+    seaPlaces(this, place);
+    this.chest = !!saved.chest;
     const sh = poi.safehouse;
     this.spawnOwned(this.owned[0], { x: sh.x - 6, z: sh.z + 6, h: Math.PI / 2 });
     // showroom cars
@@ -81,7 +85,7 @@ export class Careers {
   joinPolice() {
     const C = G.career;
     C.faction = 'police'; C.xp = 0; C.strikes = 0; C.arrests = 0;
-    G.hud.bigMessage('WELCOME TO THE FORCE', 'Go on duty to receive callouts. Taser (5) and pepper spray (4) are standard issue.', '#4f8cff', 4.5, true);
+    G.hud.bigMessage('WELCOME TO THE FORCE', 'Go on duty to receive callouts and stop crimes you see. Taser (5) and pepper spray (4) are standard issue.', '#4f8cff', 4.5, true);
     this.setDuty(true);
   }
   setDuty(on) {
@@ -178,8 +182,9 @@ export class Careers {
     ] }));
   }
   dealerMenu() {
+    const cars = this.owned.filter((c) => !TYPES[c.type].boat);
     this.menu('PREMIUM MOTORS', '#7fd3ff', () => ({
-      subtitle: `You own ${this.owned.length} car${this.owned.length === 1 ? '' : 's'} — fetch them from any home garage`,
+      subtitle: `You own ${cars.length} car${cars.length === 1 ? '' : 's'} — fetch them from any home garage`,
       items: Object.entries(CAR_PRICES).map(([t, price]) => ({ label: TYPES[t].name.toUpperCase(), desc: `Top speed ${Math.round(TYPES[t].maxSpeed * 3.6)} km/h`, price,
         action: () => { const c = pick(CAR_COLORS); const entry = { type: t, color: c, id: Date.now() + '_' + Math.floor(Math.random() * 1e4) }; this.owned.push(entry);
           const ex = G.world.poi.dealer.exit; this.spawnOwned(entry, ex); G.hud.closeMenu(); G.hud.bigMessage('NEW CAR', `Your ${TYPES[t].name} is waiting out front`, '#7fd3ff', 3); G.save && G.save(); } })),
@@ -190,8 +195,9 @@ export class Careers {
     this.menu(pr.name.toUpperCase(), '#7dff8a', () => {
       if (!owned) return { subtitle: 'For sale', items: [{ label: 'BUY THIS PROPERTY', desc: 'Sleep, save and store your cars here', price: pr.price, action: () => { this.props.push(pr.name); G.hud.closeMenu(); G.hud.bigMessage('PROPERTY PURCHASED', pr.name, '#7dff8a', 3); G.save && G.save(); } }] };
       const items = [{ label: 'SLEEP', desc: 'Sleep until 8:00, restore health and save', disabled: G.wanted.stars > 0, action: () => { G.tod = 8; P.health = 100; G.hud.closeMenu(); G.hud.bigMessage('GOOD MORNING', 'Game saved', '#ffd23f', 2.5); G.save && G.save(); } }];
-      for (const c of this.owned) items.push({ label: `GET ${TYPES[c.type].name.toUpperCase()}`, desc: 'Delivered to your driveway', button: 'GET', action: () => { this.spawnOwned(c, pr.garage); G.hud.closeMenu(); } });
-      if (!this.owned.length) items.push({ label: 'NO CARS IN GARAGE', desc: 'Buy one at Premium Motors', disabled: true, button: '—' });
+      const cars = this.owned.filter((c) => !TYPES[c.type].boat);
+      for (const c of cars) items.push({ label: `GET ${TYPES[c.type].name.toUpperCase()}`, desc: 'Delivered to your driveway', button: 'GET', action: () => { this.spawnOwned(c, pr.garage); G.hud.closeMenu(); } });
+      if (!cars.length) items.push({ label: 'NO CARS IN GARAGE', desc: 'Buy one at Premium Motors', disabled: true, button: '—' });
       return { subtitle: 'Your home', items };
     });
   }
@@ -200,7 +206,7 @@ export class Careers {
     G.vehicles = G.vehicles.filter((v) => !v.removed);
     for (const v of G.vehicles) if (!v.owned && v.driver !== 'player' && Math.hypot(v.pos.x - spot.x, v.pos.z - spot.z) < 5) { v.remove(); }
     G.vehicles = G.vehicles.filter((v) => !v.removed);
-    const v = new Vehicle(entry.type, spot.x, spot.z, spot.h, entry.color);
+    const v = makeVehicle(entry.type, spot.x, spot.z, spot.h, entry.color);
     v.owned = true; v.ownedId = entry.id; v.parked = true;
     G.vehicles.push(v);
     return v;
@@ -208,21 +214,26 @@ export class Careers {
 
   // Phone menu (C): have one of your cars delivered to the nearest road.
   carMenu() {
-    this.menu('YOUR CARS', '#7fd3ff', () => {
+    this.menu('YOUR VEHICLES', '#7fd3ff', () => {
       const P = G.player, items = [];
       const wait = Math.ceil(this.callT - G.time);
       for (const c of this.owned) {
         const inst = G.vehicles.find((v) => v.ownedId === c.id && !v.removed);
         const driving = inst && P.vehicle === inst;
-        const where = !inst ? 'In storage' : inst.dead ? 'Wrecked' : `${Math.round(inst.pos.distanceTo(P.worldPos()))} m away`;
+        const boat = TYPES[c.type].boat, where = !inst ? 'In storage' : inst.dead ? 'Wrecked' : `${Math.round(inst.pos.distanceTo(P.worldPos()))} m away`;
         items.push({ label: TYPES[c.type].name.toUpperCase(), desc: driving ? "You're driving it" : where + (wait > 0 ? ` · next delivery in ${wait}s` : ''),
-          button: 'DELIVER', disabled: driving || wait > 0 || G.wanted.stars >= 3, action: () => this.summon(c) });
+          button: boat ? 'TO DOCK' : 'DELIVER', disabled: driving || wait > 0 || G.wanted.stars >= 3, action: () => this.summon(c) });
       }
-      return { subtitle: G.wanted.stars >= 3 ? 'Too hot right now: lose some heat first' : 'Delivered to the nearest road', items };
+      return { subtitle: G.wanted.stars >= 3 ? 'Too hot right now: lose some heat first' : 'Cars come to the nearest road, boats to the nearest dock', items };
     });
   }
   summon(c) {
     const P = G.player, pp = P.worldPos();
+    if (TYPES[c.type].boat) {
+      const q = nearestSite(pp), v = moorOwned(this, c, q); this.callT = G.time + 20;
+      G.hud.closeMenu(); G.waypoint = { x: v.pos.x, z: v.pos.z };
+      G.hud.notify(`Your ${TYPES[c.type].name} is waiting at ${q.name}`, '#7fd3ff'); return;
+    }
     let s = randomLaneSpot(pp.x, pp.z, 8, 35, 80) || randomLaneSpot(pp.x, pp.z, 8, 70, 80);
     if (!s) s = { x: pp.x + 4, z: pp.z, h: P.h };
     this.spawnOwned(c, s);
@@ -244,12 +255,12 @@ export class Careers {
     // arrest / rob subdued people
     if (!P.vehicle && !G.prompt) {
       let best = null, bd = 2.2;
-      for (const p of G.peds) { if (!p.subdued) continue; const d = p.pos.distanceTo(P.pos); if (d < bd) { bd = d; best = p; } }
+      for (const p of G.peds) { if (!p.subdued) continue; const d = p.pos.distanceTo(P.pos) - (p.offender && C.onDuty ? 3 : 0); if (d < Math.min(bd, p.offender && C.onDuty ? -0.8 : 2.2)) { bd = d; best = p; } }
       if (best) {
         const cop = C.faction === 'police' && C.onDuty;
-        if (cop && (best.kind === 'crim' || best.kind === 'gang' || best.aggro)) {
-          G.prompt = 'Press E to arrest';
-          if (keyPressed('KeyE')) this.arrest(best);
+        if (cop && !best.isCop) {
+          const guilty = best.kind === 'crim' || best.kind === 'gang' || best.aggro || !!best.offender;
+          if (G.crimes.holdCuff(best, dt, guilty)) guilty ? this.arrest(best) : this.wrongArrest(best);
         } else if (!cop && (best.kind === 'civ' || best.kind === 'crim') && best.money > 0) {
           G.prompt = 'Press E to rob';
           if (keyPressed('KeyE')) { P.addMoney(best.money); G.hud.notify(`Robbed ${fmtMoney(best.money)}`, '#7dff8a'); best.money = 0; G.audio && G.audio.cash(); G.wanted.crime('mug', best.pos, best); }
@@ -296,12 +307,19 @@ export class Careers {
     G.wanted.crime('mug', best.pos, best);
   }
   arrest(p) {
-    p.arrested = true; p.remove();
-    const pay = Math.round(150 * this.mult);
-    G.player.addMoney(pay); G.career.arrests++; this.addXP(1);
-    G.hud.notify(`Suspect arrested +${fmtMoney(pay)}`, '#7fb0ff'); G.audio && G.audio.cuffs();
+    const T = p.offender && CRIME_TYPES[p.offender.type], pay = Math.round((T ? T.pay : 150) * this.mult);
+    p.arrestPay = pay; G.crimes.lead(p);
+    G.player.addMoney(pay); G.career.arrests++; this.addXP(T ? T.xp : 1);
+    G.hud.notify(`${T ? T.name + ' suspect' : 'Suspect'} arrested +${fmtMoney(pay)}`, '#7fb0ff'); G.audio && G.audio.cuffs();
+    if (!this.toldEscort) { this.toldEscort = true; G.hud.notify('Walk them to a police car for a bonus, or leave them for pickup', '#cfe0ff'); }
   }
-  serialize() { return { career: { ...G.career, onDuty: false }, civLook: this.civLook, ownedCars: this.owned, props: this.props }; }
+  // cuffing someone who did nothing: they are let go and it goes on your record
+  wrongArrest(p) {
+    const C = G.career; C.strikes = (C.strikes || 0) + 1; p.char.pose(null); p.state = 'idle'; p.flee(G.player.pos);
+    G.audio && G.audio.cuffs();
+    if (C.strikes >= 3) this.fire('Too many misconduct warnings'); else G.hud.notify(`They did nothing wrong! Misconduct warning ${C.strikes}/3`, '#ff8080');
+  }
+  serialize() { return { career: { ...G.career, onDuty: false }, civLook: this.civLook, ownedCars: this.owned, props: this.props, chest: this.chest }; }
 }
 
 // ===================== jobs =====================
@@ -348,7 +366,7 @@ const CALLOUTS = [
     title: 'Callout: Armed Robbery', job: true, police: true, xp: 3, reward: 900,
     intro: 'Armed robbers are holding up a 24/7 Mart. Neutralize them.',
     start(m) {
-      const st = nearestOf(G.world.poi.stores.map((s) => s.pos));
+      const st = nearestOf(G.world.poi.stores.filter((s) => !s.isle).map((s) => s.pos));
       if (!st || dist(st) > 1200) return m.cancel();
       this.robbers = [];
       for (let k = 0; k < 2 + (Math.random() < 0.5 ? 1 : 0); k++) { const r = spawnPed('crim', st.x + rand(-4, 4), st.z + rand(1, 4), { mission: true, weapon: pick(['pistol', 'smg', 'pistol']) }); r.state = 'idle'; this.robbers.push(r); }
@@ -429,7 +447,7 @@ const GANG_JOBS = [
     intro: 'Collect protection money from three local shops.',
     start(m) {
       const pp = G.player.worldPos();
-      this.stops = G.world.poi.stores.map((s) => s.pos).sort((a, b) => Math.hypot(a.x - pp.x, a.z - pp.z) - Math.hypot(b.x - pp.x, b.z - pp.z)).slice(0, 3);
+      this.stops = G.world.poi.stores.filter((s) => !s.isle).map((s) => s.pos).sort((a, b) => Math.hypot(a.x - pp.x, a.z - pp.z) - Math.hypot(b.x - pp.x, b.z - pp.z)).slice(0, 3);
       this.i = 0; this.show(m);
     },
     show(m) { m.objective(`Collect from shop ${this.i + 1} / 3 (press E there).`); m.target(this.stops[this.i], YEL); },

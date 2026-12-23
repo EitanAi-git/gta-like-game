@@ -134,9 +134,10 @@ export function applyHit(hit, dmg, dir, src) {
 
 // NPC shooting at the player: probabilistic hit model.
 const _m = new THREE.Vector3(), _t = new THREE.Vector3();
-export function npcShoot(from, acc, dmg, weapon = 'pistol') {
+export function npcShoot(from, acc, dmg, weapon = 'pistol', cop = false) {
   const P = G.player;
   if (P.dead) return;
+  if (cop) { acc *= diff().cop.acc; dmg *= diff().cop.dmg; }
   const v = P.vehicle;
   _t.copy(P.worldPos()); _t.y += v ? 1 : 1.2;
   const dist = from.distanceTo(_t);

@@ -6,11 +6,18 @@ export function markOpened() { G.uiOpenedAt = performance.now(); }
 
 // Difficulty presets (Settings > Difficulty)
 export const DIFFICULTY = {
-  easy:   { dmgTaken: 0.6, npcAcc: 0.7, copCount: 0.7, evade: 0.65, reportDelay: 1.6, regenCap: 75, timer: 1.3, reward: 1 },
-  medium: { dmgTaken: 1, npcAcc: 1, copCount: 1, evade: 1, reportDelay: 1, regenCap: 50, timer: 1, reward: 1 },
-  hard:   { dmgTaken: 1.5, npcAcc: 1.3, copCount: 1.35, evade: 1.5, reportDelay: 0.65, regenCap: 25, timer: 0.85, reward: 1.25 },
+  easy:   { dmgTaken: 0.6, npcAcc: 0.7, copCount: 0.7, evade: 0.65, reportDelay: 1.6, regenCap: 75, timer: 1.3, reward: 1,
+    cop: { hp: 0.7, dmg: 0.7, acc: 0.8, speed: 0.88, dispatch: 1.6, heat: 0.75, bust: 1.5, heliStars: 5 } },
+  medium: { dmgTaken: 1, npcAcc: 1, copCount: 1, evade: 1, reportDelay: 1, regenCap: 50, timer: 1, reward: 1,
+    cop: { hp: 1, dmg: 1, acc: 1, speed: 1, dispatch: 1, heat: 1, bust: 1, heliStars: 4 } },
+  hard:   { dmgTaken: 1.5, npcAcc: 1.3, copCount: 1.35, evade: 1.5, reportDelay: 0.65, regenCap: 25, timer: 0.85, reward: 1.25,
+    cop: { hp: 1.35, dmg: 1.2, acc: 1.15, speed: 1.1, dispatch: 0.65, heat: 1.25, bust: 0.75, heliStars: 3 } },
 };
+// `cop` = how strong police are when they are after the player (police allies are not affected).
 export function diff() { return DIFFICULTY[G.settings.difficulty] || DIFFICULTY.medium; }
+
+let lastId = 0;
+export const newId = () => ++lastId; // stable ids for people and vehicles
 
 export const G = {
   time: 0,            // seconds since start (unpaused)
