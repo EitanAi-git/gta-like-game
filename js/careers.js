@@ -1,14 +1,15 @@
 // Careers & normal life: police department, gangs, civilian jobs (taxi, food delivery),
 // shops (guns, tools, clothes, food), car dealership, owned cars, houses & garages.
 import * as THREE from 'three';
-import { G } from './state.js';
+import { G, cheat } from './state.js';
 import { keyPressed } from './input.js';
 import { Marker } from './missions.js';
 import { seaPlaces, nearestSite, moorOwned } from './boats.js';
 import { Vehicle, makeVehicle, TrafficAI, TYPES } from './vehicle.js';
 import { spawnPed, randomSidewalkSpot } from './peds.js';
 import { WEAPONS } from './combat.js';
-import { GANGS, gangAtBlock, randomLaneSpot, blockRect, N } from './world.js';
+import { buildings, buildingAt } from './interiors.js';
+import { groundHeight, collideCircle, SEA, GANGS, gangAtBlock, randomLaneSpot, blockRect, N } from './world.js';
 import { CRIME_TYPES } from './crime.js';
 import { fmtMoney, pick, rand, randInt } from './util.js';
 
@@ -34,6 +35,29 @@ const OUTFITS = [
 
 const dist = (p) => { const pp = G.player.worldPos(); return Math.hypot(p.x - pp.x, p.z - pp.z); };
 const nearestOf = (list) => { let b = null, bd = Infinity; for (const p of list) { const d = dist(p); if (d < bd) { bd = d; b = p; } } return b; };
+
+// The closest open ground to (x, z) with room for something of radius r: outdoors, dry, fairly flat, nothing in the way.
+export function clearSpot(x, z, r, lo, hi) {
+  for (let d = lo; d <= hi; d += 3) {
+    const n = Math.max(1, Math.round(d * 0.8)), a0 = Math.random() * 7;
+    for (let k = 0; k < n; k++) {
+      const p = { x: x + Math.sin(a0 + (k / n) * Math.PI * 2) * d, z: z + Math.cos(a0 + (k / n) * Math.PI * 2) * d }, y = groundHeight(p.x, p.z);
+      if (y < SEA + 0.4 || buildingAt(p.x, p.z)) continue;
+      if ([[r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => Math.abs(groundHeight(p.x + a, p.z + b) - y) > r * 0.45)) continue;
+      const q = { x: p.x, z: p.z }; if (collideCircle(q, r, y, true)) continue;
+      if (G.vehicles.some((v) => !v.removed && Math.hypot(v.pos.x - p.x, v.pos.z - p.z) < r + v.T.len / 2)) continue;
+      return p;
+    }
+  }
+  return null;
+}
+// A place for a job at the given distance: a sidewalk in the city, someone's front door in towns and on islands.
+export function jobSpot(x, z, lo, hi) {
+  const s = randomSidewalkSpot(x, z, lo, hi); if (s) return { x: s.x, y: 0.2, z: s.z };
+  const near = buildings.map((b) => ({ x: b.out.x, y: b.base, z: b.out.z, d: Math.hypot(b.out.x - x, b.out.z - z) }));
+  const ok = near.filter((b) => b.d >= lo && b.d <= hi), any = ok.length ? ok : near.filter((b) => b.d > 40 && b.d < 900);
+  return any.length ? pick(any) : null;
+}
 
 export class Careers {
   constructor(saved = {}) {
@@ -65,7 +89,7 @@ export class Careers {
     const show = ['super', 'sports', 'muscle', 'pickup'];
     poi.dealer.show.forEach((s, k) => { const v = new Vehicle(show[k], s.x, s.z, s.h, CAR_COLORS[k]); v.locked = true; v.parked = true; v.mission = true; G.vehicles.push(v); });
   }
-  get rank() { let r = 0; XP_STEPS.forEach((x, i) => { if (G.career.xp >= x) r = i; }); return r; }
+  get rank() { if (cheat('rank') && G.career.faction !== 'civ') return 4; let r = 0; XP_STEPS.forEach((x, i) => { if (G.career.xp >= x) r = i; }); return r; }
   get mult() { return 1 + this.rank * 0.25; }
   rankName() { const f = G.career.faction; return (f === 'police' ? RANKS.police : GANGS[f] ? RANKS.gang : RANKS.civ)[Math.min(this.rank, 4)]; }
   label() {
@@ -235,7 +259,11 @@ export class Careers {
       G.hud.notify(`Your ${TYPES[c.type].name} is waiting at ${q.name}`, '#7fd3ff'); return;
     }
     let s = randomLaneSpot(pp.x, pp.z, 8, 35, 80) || randomLaneSpot(pp.x, pp.z, 8, 70, 80);
-    if (!s) s = { x: pp.x + 4, z: pp.z, h: P.h };
+    if (!s) { // no road around here (islands, wilderness): the nearest open ground outside
+      s = clearSpot(pp.x, pp.z, TYPES[c.type].len / 2 + 0.4, 5, 95);
+      if (!s) { G.hud.closeMenu(); G.hud.notify('No room for a car here: get to open ground first', '#ff8080'); return; }
+      s.h = P.h;
+    }
     this.spawnOwned(c, s);
     this.callT = G.time + 20;
     G.hud.closeMenu();
@@ -382,7 +410,7 @@ const CALLOUTS = [
     title: 'Callout: Disturbance', job: true, police: true, xp: 1, reward: 350,
     intro: 'A violent drunk is attacking people. Subdue and arrest him.',
     start(m) {
-      const pp = G.player.worldPos(), s = randomSidewalkSpot(pp.x, pp.z, 90, 250);
+      const pp = G.player.worldPos(), s = jobSpot(pp.x, pp.z, 90, 250);
       if (!s) return m.cancel();
       this.drunk = spawnPed('crim', s.x, s.z, { mission: true, weapon: 'fists', health: 120 }); this.drunk.state = 'idle';
       m.objective('Subdue and arrest the violent drunk (taser or spray, then E).'); m.target(this.drunk, RED);
@@ -429,9 +457,9 @@ const GANG_JOBS = [
     title: 'Product Run', job: true, xp: 2, reward: 1300,
     intro: 'Pick up a package and get it to the buyer. Cops might be watching.',
     start(m) {
-      const pp = G.player.worldPos(), a = randomSidewalkSpot(pp.x, pp.z, 150, 400), b = a && randomSidewalkSpot(a.x, a.z, 450, 800);
+      const pp = G.player.worldPos(), a = jobSpot(pp.x, pp.z, 150, 400), b = a && jobSpot(a.x, a.z, 450, 800);
       if (!a || !b) return m.cancel();
-      this.a = { x: a.x, y: 0.2, z: a.z }; this.b = { x: b.x, y: 0.2, z: b.z }; this.stage = 0;
+      this.a = a; this.b = b; this.stage = 0;
       m.objective('Pick up the package.'); m.target(this.a, YEL);
     },
     update(m) {
@@ -469,7 +497,7 @@ const TAXI_JOB = {
   intro: 'Pick up passengers and drive them where they need to go. Leave the cab to end your shift.',
   start(m) { this.fares = 0; this.earned = 0; this.outT = 0; this.newFare(m); },
   newFare(m) {
-    const pp = G.player.worldPos(), s = randomSidewalkSpot(pp.x, pp.z, 80, 300);
+    const pp = G.player.worldPos(), s = jobSpot(pp.x, pp.z, 80, 300);
     if (!s) { this.fare = null; return; }
     this.fare = spawnPed('civ', s.x, s.z, { mission: true }); this.fare.state = 'waiting';
     this.stage = 0; m.timerOn = false; G.hud.timer(null);
@@ -485,8 +513,7 @@ const TAXI_JOB = {
       this.fare.h = Math.atan2(G.player.worldPos().x - this.fare.pos.x, G.player.worldPos().z - this.fare.pos.z);
       if (v && v.pos.distanceTo(this.fare.pos) < 7 && v.absSpeed < 2) {
         this.fare.remove();
-        const s = randomSidewalkSpot(v.pos.x, v.pos.z, 300, 900);
-        this.dest = s ? { x: s.x, y: 0.2, z: s.z } : { x: 0, y: 0.2, z: 0 };
+        this.dest = jobSpot(v.pos.x, v.pos.z, 300, 900) || { x: 0, y: 0.2, z: 0 };
         this.len = dist(this.dest); this.stage = 1;
         m.objective('Drive the passenger to their destination.'); m.target(this.dest, YEL); m.timer(Math.round(this.len / 12 + 25));
         G.hud.notify('Passenger: "Step on it!"', '#ffd23f');
@@ -505,8 +532,8 @@ const DELIVERY_JOB = {
   intro: 'Deliver three orders while the food is still hot. Any vehicle will do.',
   start(m) { this.n = 0; this.stage = -1; m.objective('Get a vehicle.'); },
   next(m) {
-    const pp = G.player.worldPos(), s = randomSidewalkSpot(pp.x, pp.z, 250, 650);
-    this.dest = s ? { x: s.x, y: 0.2, z: s.z } : { x: pp.x + 200, y: 0.2, z: pp.z };
+    const pp = G.player.worldPos(), s = jobSpot(pp.x, pp.z, 250, 650);
+    this.dest = s || { x: 0, y: 0.2, z: 0 };
     m.objective(`Deliver order ${this.n + 1} / 3.`); m.target(this.dest, YEL); m.timer(Math.round(dist(this.dest) / 11 + 20));
   },
   update(m) {

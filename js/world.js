@@ -601,7 +601,13 @@ export function buildWorld(scene) {
           ck.grass.top(ix0, iz0, ix1, iz1, 0.205, white, 8);
           const b = sb(26, 16, 7, 'modern', col(0xffffff), { kind: 'villa', lh: 3.4, levels: 2, doorW: 1.5, door: 0x3a2a20 });
           ck.prop.box(cx - 10, 7.2, front - 14, cx + 10, 10.2, front - 4, col(0xf4f4f4));
-          ck.prop.box(cx - 9, 0.2, front + 6, cx + 9, 0.3, front + 13, col(0x2a8ad0)); // pool
+          { // pool beside the house, inside the lot (the stone edge keeps people and cars out)
+            const x0 = cx + 15, x1 = ix1 - 1.5, z0 = front - 15, z1 = front - 1, e = 0.5, stone = col(0xd8d2c4);
+            ck.prop.box(x0, 0.2, z0, x1, 0.55, z0 + e, stone); ck.prop.box(x0, 0.2, z1 - e, x1, 0.55, z1, stone);
+            ck.prop.box(x0, 0.2, z0, x0 + e, 0.55, z1, stone); ck.prop.box(x1 - e, 0.2, z0, x1, 0.55, z1, stone);
+            ck.prop.box(x0 + e, 0.2, z0 + e, x1 - e, 0.42, z1 - e, col(0x3f9fd0));
+            addCollider(x0, z0, x1, z1, 0.6).wall = true;
+          }
           frame(b);
           for (let k = 0; k < 4; k++) tree(ck, cx - 24 + k * 16, iz0 + 4, 1.1);
         } else {

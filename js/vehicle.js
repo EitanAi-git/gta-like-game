@@ -1,6 +1,6 @@
 // Vehicles: procedural models, arcade physics, collisions, damage and traffic AI.
 import * as THREE from 'three';
-import { G, newId } from './state.js';
+import { G, cheat, newId } from './state.js';
 import { clamp, wrapAngle, rand, pick, damp } from './util.js';
 import { collideCircle, groundHeight, neighbors, roadC, LANE, randomLaneSpot, SEA, LAND } from './world.js';
 import { explosion, crime } from './combat.js';
@@ -196,7 +196,7 @@ export class Vehicle {
     this.braking = false;
     if (thr > 0.01) {
       if (vF < -0.5) { vF = Math.min(0, vF + T.brake * thr * dt); this.braking = true; }
-      else { const k = this.driver === 'cop' ? this.speedK : 1; vF += T.accel * k * thr * Math.max(0, 1 - Math.pow(Math.max(vF, 0) / (T.maxSpeed * k), 2)) * dt; }
+      else { const k = this.driver === 'cop' ? this.speedK : this.driver === 'player' && cheat('turbo') ? 1.7 : 1; vF += T.accel * k * thr * Math.max(0, 1 - Math.pow(Math.max(vF, 0) / (T.maxSpeed * k), 2)) * dt; }
     } else if (thr < -0.01) {
       if (vF > 0.5) { vF = Math.max(0, vF + T.brake * thr * dt); this.braking = true; }
       else { vF += T.accel * 0.7 * thr * dt; vF = Math.max(vF, -T.maxSpeed * 0.3); }
@@ -267,7 +267,8 @@ export class Vehicle {
     if (this.ai && this.ai.onHit) this.ai.onHit(other);
   }
   damage(amount, src, ram = null) {
-    if (this.dead) return;
+    if (this.dead || (this.driver === 'player' && cheat('car'))) return;
+    if (src === 'player' && ram === null && cheat('onehit')) amount = Math.max(amount, 5000);
     this.health -= amount;
     if (src === 'player' && this.isPolice) { if (ram !== null) G.wanted.copRam(ram, this); else if (amount > 15) crime('copcar', this.pos); }
     if (this.ai && this.ai.onHit && src === 'player') this.ai.onHit('player');
@@ -275,7 +276,7 @@ export class Vehicle {
     if (amount > 600) this.explode(src);
   }
   explode(src = this.lastSrc) {
-    if (this.dead) return;
+    if (this.dead || (this.driver === 'player' && cheat('car'))) return;
     this.dead = true; this.burning = false; this.health = 0; this.deadT = 0;
     this.m.bodyMat.color.set(0x202020); this.m.bodyMat.metalness = 0; this.m.bodyMat.roughness = 1;
     this.m.tailMat.emissiveIntensity = 0;

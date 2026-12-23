@@ -1,6 +1,7 @@
 // HUD: money, wanted stars, health/armor, weapon, clock, minimap with GPS, full map, messages and shop.
 import { G, justOpened, markOpened } from './state.js';
-import { renderMapImage, findPath, nearestNode, nodePos } from './world.js';
+import { renderMapImage } from './world.js';
+import { gpsRoute } from './gps.js';
 import { renderWorldMap } from './terrain.js';
 import { TOWNS, REGIONS, HIGHWAYS, roadC, ROAD } from './land.js';
 import { fmtMoney, fmtTime, clamp } from './util.js';
@@ -99,12 +100,14 @@ export class HUD {
     $('shopTitle').textContent = m.title; $('shopTitle').style.color = m.color || '#ff5a1f';
     $('shopSub').textContent = m.subtitle || '';
     $('shopCash').textContent = fmtMoney(P.money);
+    const panel = box.closest('.panel'), top = this.menuTitle === m.title ? panel.scrollTop : 0; this.menuTitle = m.title; // keep your place in long menus
     box.innerHTML = '';
     for (const it of m.items) {
       const row = document.createElement('div'); row.className = 'shopRow';
       const price = it.price ?? null, can = !it.disabled && (price === null || P.money >= price);
       const btn = it.button || (price === null ? 'SELECT' : price === 0 ? 'FREE' : fmtMoney(price));
       row.innerHTML = `<div><b></b><small></small></div><button ${can ? '' : 'disabled'}>${btn}</button>`;
+      if (it.off) row.querySelector('button').classList.add('off');
       row.querySelector('b').textContent = it.label; row.querySelector('small').textContent = it.desc || '';
       row.querySelector('button').addEventListener('click', () => {
         if (justOpened()) return;
@@ -115,6 +118,7 @@ export class HUD {
       });
       box.appendChild(row);
     }
+    panel.scrollTop = top;
   }
   openMap(on) {
     this.el.bigMap.classList.toggle('hidden', !on);
@@ -178,8 +182,8 @@ export class HUD {
     if (this.gpsT <= 0) {
       this.gpsT = 0.5;
       if (tgt) {
-        const pp = P.worldPos(), path = findPath(nearestNode(pp.x, pp.z), nearestNode(tgt.x, tgt.z));
-        this.route = [{ x: pp.x, z: pp.z }, ...path.map(nodePos), { x: tgt.x, z: tgt.z }];
+        const pp = P.worldPos(), path = gpsRoute(pp, tgt);
+        this.route = path;
       } else this.route = null;
     }
     if (G.waypoint && Math.hypot(G.waypoint.x - P.worldPos().x, G.waypoint.z - P.worldPos().z) < 12) { G.waypoint = null; this.route = null; }

@@ -96,6 +96,8 @@ select { background: #1b1e24; color: #fff; border: 1px solid #444; padding: 4px;
 .shopRow small { display: block; color: #99a; }
 .shopRow button { font-family: var(--font); font-size: 20px; padding: 4px 14px; background: var(--green); border: none; border-radius: 3px; cursor: pointer; min-width: 90px; }
 .shopRow button:disabled { background: #444; color: #888; cursor: default; }
+.shopRow button.off { background: #555; color: #ddd; }
+.god { color: var(--gold); font-weight: 700; } .god b { white-space: nowrap; } .god small { display: block; color: #99a; font-weight: 400; }
 #shopClose { margin-top: 16px; width: 100%; }
 
 #career { font-family: var(--ui); font-weight: 700; font-size: 15px; letter-spacing: 1px; text-shadow: 1px 1px 2px #000; margin-top: 2px; }
