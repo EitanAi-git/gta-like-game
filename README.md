@@ -35,6 +35,7 @@ Harbor City sits in the middle of an island about 17 km across, roughly 50 times
 - **Whispering Woods** (west): dense oak and pine forest.
 - **Sundown Desert** (south-west): dunes, red mesas, cactus and scrub.
 - **Blackwater Swamp** (south): murky shallow water, mossy cypress, dead trees and reeds.
+- **Hollow Dead Forest** (south-east): grey ground, dense bare trees, stumps and fallen logs.
 - **Greenfield Farms** (east): fields of wheat and crops, red barns and silos, and lakes.
 - **Harbor Bay** by the docks, meadows between the regions, and sandy beaches all round the coast.
 - Highways run out of the city in four directions and join a ring road (~4 km out) and a coast road (~7 km out). Traffic drives faster on them.
@@ -42,6 +43,27 @@ Harbor City sits in the middle of an island about 17 km across, roughly 50 times
 - Cabins, farmsteads, desert trailers and swamp shacks dot the countryside.
 - Off-road driving: cars tilt with the ground and slow down on climbs. Shallow water slows you down; drive into deep water and the engine floods. On foot you can wade and swim.
 - Trees and boulders are solid. Police chase you across the fields, and the helicopter stays above the hills.
+
+### The sea, islands and boats
+The world is about 25 km across: open sea surrounds the main island, with six smaller islands in it.
+- **Palm Cay** (beach resort) and **Gullhaven** (fishing village) have walk-in houses, a 24/7 store and a burger joint.
+- **Verdant Isle** is jungle, **Lantern Rock** has a lighthouse on its summit, **Gravewood Isle** has dead woods and a shipwreck, and **Castaway Key** hides a chest. No ferry goes there.
+- Three marinas (east, south and west, at the ends of the highways) and the city docks have piers with moored boats.
+- **Boats**: dinghy, jet ski, speedboat, trawler and yacht. Press **F** to board from a pier or from the water. They bob, lean, leave a wake and run aground in the shallows (reverse to get off).
+- Buy boats at the docks, marinas and villages. **C** brings your boat to the nearest dock.
+- The **ferry** at every dock takes you to any other dock.
+- Other boats sail around, and from 2 stars police boats chase you.
+- Next to a pier, press **Space** to climb out of the water.
+
+### Walk-in buildings
+- All suburb and town houses, the homes you can own, and the 24/7 stores, gun shops, tool shops, clothes shops, burger joints, jewelry store and car dealer are open. There is no loading screen, and the inside is the same size as the outside.
+- Houses have furnished rooms, and two-storey ones have stairs. The Skyline Penthouse has an elevator.
+- Shop menus and store robberies are at the counter. People and police follow you inside.
+
+### NPC crime
+- Now and then people in the city commit crimes: muggings, street fights, car thefts, store robberies and rare shootings. They never affect your wanted level.
+- Police respond and chase. **On-duty police players** get an alert and a map blip: stun the suspect, hold **E** to cuff, then walk them to a police car for a bonus or have them picked up.
+- Only police can arrest. Arresting someone innocent is a strike, and three strikes gets you fired.
 
 ### Living the life you want
 - **Normal life**:
@@ -54,7 +76,7 @@ Harbor City sits in the middle of an island about 17 km across, roughly 50 times
   - join at any police station
   - go on duty for a uniform, taser and pepper spray
   - respond to callouts: fleeing suspects, armed robberies and violent drunks
-  - stun suspects, then press **E** to arrest them
+  - stun suspects, then hold **E** to cuff them
   - earn a salary, rank up from Officer to Chief, and toggle your siren with **G**
   - committing crimes on duty gets you fired
 - **Gangs**:
@@ -62,7 +84,7 @@ Harbor City sits in the middle of an island about 17 km across, roughly 50 times
   - your gang has your back on its turf, and the rival gang shoots on sight
   - gang jobs: turf wars, product runs and protection money
   - rank up from Recruit to Boss
-- **Car dealership**: Premium Motors has a showroom with 8 models, from a $9k hatchback to a $220k supercar. Owned cars, including the car you start with, show on the map. Press **C** to have one delivered to the nearest road, or fetch it from any home garage.
+- **Car dealership**: Premium Motors has a showroom with 8 models, from a $9k hatchback to a $220k supercar. Owned cars and boats, including the car you start with, show on the map. Press **C** to have one delivered to the nearest road, or fetch it from any home garage.
 
 ### Crime
 - Rob 24/7 Marts and bank vaults, or mug people (aim a gun at them, or pepper-spray them, then press **E**).
@@ -72,6 +94,7 @@ Harbor City sits in the middle of an island about 17 km across, roughly 50 times
   - **2–5 seconds**, while a witness phones it in: store robbery 2 s, carjacking and assault 3 s, mugging and gunshots 4 s, threatening 5 s. If the witness doesn't survive the call, nothing is reported.
   - A victim with no other witnesses only sometimes calls it in, and more slowly.
 - **Wanted level (1–5 stars)**: cops arrest and tase at 1 star and shoot at 2+, then come SWAT vans and a helicopter with a searchlight.
+- **Police cars** slow down and stop beside you instead of running you over. Lightly bumping one is not a crime: a medium hit gets a warning, and a second one soon after or a hard ram gives a star.
 - Lose the cops by leaving the search circle or using Paint & Spray.
 
 ### Weapons
@@ -89,7 +112,7 @@ Harbor City sits in the middle of an island about 17 km across, roughly 50 times
 
 ### Interface and sound
 - Minimap with GPS route and gang territories.
-- Full map (**M**) of the whole island with place names, zoom, clickable waypoints and a legend. GPS routes follow the highways.
+- Full map (**M**) of the main island, the sea and the other islands with place names, zoom, clickable waypoints and a legend. GPS routes follow the highways.
 - Synthesized sound, and saving to `localStorage`.
 
 ### Big money (high risk)
@@ -124,6 +147,11 @@ Choose **Easy**, **Medium** or **Hard** in Settings (main menu or pause menu):
 | Damage you take | 60% | 100% | 150% |
 | Enemy accuracy | 70% | 100% | 130% |
 | Police units | fewer | normal | more |
+| Police health / damage / accuracy | 70% / 70% / 80% | 100% | 135% / 120% / 115% |
+| Police speed | 88% | 100% | 110% |
+| Time between police reinforcements | longer | normal | shorter |
+| Wanted level gained per crime | 75% | 100% | 125% |
+| Police helicopter arrives at | 5 stars | 4 stars | 3 stars |
 | Time to lose the cops | shorter | normal | longer |
 | Witness call delay | 1.6× slower | normal | faster |
 | Health regenerates to | 75 | 50 | 25 |
@@ -137,8 +165,8 @@ Choose **Easy**, **Medium** or **Hard** in Settings (main menu or pause menu):
 | W A S D | Move / drive |
 | Mouse | Look (click the game to lock the mouse) |
 | Shift | Sprint |
-| Space | Jump / handbrake |
-| F or Enter | Enter / exit / carjack a vehicle |
+| Space | Jump / handbrake / climb out of the water |
+| F or Enter | Enter / exit / carjack a vehicle or boat |
 | Left / right mouse | Shoot / aim |
 | 1–9, 0, Q, mouse wheel | Switch weapon |
 | R | Reload |
@@ -148,7 +176,7 @@ Choose **Easy**, **Medium** or **Hard** in Settings (main menu or pause menu):
 | G | Police siren (in a police car) |
 | H | Horn |
 | V | Camera distance |
-| C | Call one of your cars (starter car or bought ones) |
+| C | Call one of your cars or boats |
 | J | Phone: contracts, tips and waypoints to heists |
 | M | Island map (click to set a waypoint) |
 | Esc / P | Pause |
@@ -158,11 +186,13 @@ Choose **Easy**, **Medium** or **Hard** in Settings (main menu or pause menu):
 These keep the frame rate smooth:
 
 - The city is split into chunks. Only chunks within view distance are drawn, and small details only up close.
-- The countryside streams in as 640 m terrain tiles around you (one per frame, spread over two frames) and far tiles are freed, so the huge island costs about the same as a small one. Forests are instanced, and their density follows the Graphics setting.
+- The countryside streams in as 640 m terrain tiles around you (one per frame, spread over two frames) and far tiles are freed, so the huge island costs about the same as a small one. Open sea is one flat piece per tile.
+- Trees, plants, rocks and lamps are instanced and grouped in small cells. Only the cells on screen are drawn: full models up close, light ones further away.
+- People and cars that are off screen or fully behind buildings are not drawn or animated. They keep moving, so nothing changes in the game.
+- Rooms are built only when you come close, a bit per frame, and removed when you leave.
 - Buildings, roads and props are merged into a few large meshes per chunk.
-- Street lamps and trees are drawn with GPU instancing.
 - Each car and person is built from a handful of vertex-coloured meshes. A typical frame uses about 40–170 draw calls.
-- Distant cars and pedestrians are culled, and traffic and crowds spawn and despawn around the player.
+- Traffic and crowds spawn and despawn around the player.
 - If the frame rate drops below 45 FPS, the game lowers its render resolution automatically.
 - The **Graphics** setting has Low, Medium and High levels, which change shadows, render resolution and view distance.
 
@@ -176,6 +206,12 @@ js/main.js        renderer, game loop, menus, save, death/arrest
 js/world.js       city generation, colliders
 js/land.js        island layout: road network + pathfinding, biomes, terrain height
 js/terrain.js     streamed terrain tiles, vegetation, highways, country towns, water, island map
+js/scatter.js     draws trees, plants, rocks and lamps (only what is on screen)
+js/culling.js     skips people and cars that can't be seen
+js/interiors.js   walk-in houses and shops: rooms, stairs, doors, furniture
+js/islands.js     marinas, docks, island villages, lighthouse
+js/boats.js       boats, NPC and police boats, boat shop, ferry
+js/crime.js       crimes committed by NPCs, suspects and arrests
 js/textures.js    procedural canvas textures
 js/sky.js         sky dome, sun/moon, day-night cycle
 js/vehicle.js     car models, physics, collisions, traffic AI

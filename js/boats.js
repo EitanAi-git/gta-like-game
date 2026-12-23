@@ -355,7 +355,7 @@ export const ferryPrice = (a, b) => Math.round((40 + Math.hypot(a.x - b.x, a.z -
 function ferryMenu(c, s) {
   c.menu('HARBOR FERRY', '#ffb060', () => ({
     subtitle: G.wanted.stars > 0 ? 'Not while the police are after you' : `From ${s.name}`,
-    items: SITES.filter((q) => q !== s).map((q) => ({ label: q.name.toUpperCase(), desc: `${(Math.hypot(q.x - s.x, q.z - s.z) / 1000).toFixed(1)} km`, price: ferryPrice(s, q), disabled: G.wanted.stars > 0, action: () => { G.hud.closeMenu(); travel(q); } })),
+    items: SITES.filter((q) => q !== s).map((q) => ({ label: q.name.toUpperCase(), desc: `${(Math.hypot(q.x - s.x, q.z - s.z) / 1000).toFixed(1)} km`, price: s.isle ? Math.min(ferryPrice(s, q), Math.max(0, G.player.money)) : ferryPrice(s, q), disabled: G.wanted.stars > 0, action: () => { G.hud.closeMenu(); travel(q); } })),
   }));
 }
 export function travel(q) {
