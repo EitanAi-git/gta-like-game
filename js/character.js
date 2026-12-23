@@ -121,6 +121,7 @@ export class Character {
   pose(kind) {
     this.legL.rotation.x = this.legR.rotation.x = 0;
     if (kind === 'cover') { this.armL.rotation.set(-2.5, 0, 0.5); this.armR.rotation.set(-2.5, 0, -0.5); this.head.rotation.x = 0.3; }
+    else if (kind === 'cuffed') { this.armL.rotation.set(0.55, 0, 0.45); this.armR.rotation.set(0.55, 0, -0.45); this.head.rotation.x = 0.25; }
     else if (kind === 'handsup') { this.armL.rotation.set(-3.0, 0, 0.25); this.armR.rotation.set(-3.0, 0, -0.25); this.head.rotation.x = 0; }
     else this.head.rotation.x = 0;
   }

@@ -9,6 +9,7 @@ import {
   WH, SEA, TSZ, TRES, LAND, HALF, CELL, ROAD, BLOCK, roadC, inCity, terrainHeight, biome, dominant, distRoad,
   townAt, townOfNode, cityNode, TOWNS, HIGHWAYS, ROAD_EDGES, ROAD_NODES, neighbors, fbm, hash2, smooth,
 } from './land.js';
+import { scatterType, addCell, dropCell } from './scatter.js';
 import { MB, addCollider, extraCollide, blockRect, colliders } from './world.js';
 
 const S = TSZ / TRES, SB = S + 3; // cells per tile side, heights row length (with a 1-cell border)
@@ -40,12 +41,29 @@ export function groundAt(x, z) {
 }
 export const waterDepth = (x, z) => SEA - groundAt(x, z);
 
+// distance along a camera ray to the first tree trunk in the way (so trunks don't block the view)
+export function rayTrunks(o, d, max) {
+  const len = Math.hypot(d.x, d.z); if (len < 0.05) return max;
+  let best = max;
+  const ex = o.x + d.x * max, ez = o.z + d.z * max;
+  for (let i = Math.floor((Math.min(o.x, ex) - 2) / TG); i <= Math.floor((Math.max(o.x, ex) + 2) / TG); i++) for (let j = Math.floor((Math.min(o.z, ez) - 2) / TG); j <= Math.floor((Math.max(o.z, ez) + 2) / TG); j++) {
+    const l = trunks.get(cellK(i, j)); if (!l) continue;
+    for (let k = 0; k < l.length; k += 4) {
+      const fx = l[k] - o.x, fz = l[k + 1] - o.z, r = l[k + 2] + 0.15, t = (fx * d.x + fz * d.z) / (len * len);
+      if (t <= 0 || t > best + r || o.y + d.y * t > l[k + 3]) continue;
+      const px = fx - d.x * t, pz = fz - d.z * t, q = r * r - px * px - pz * pz;
+      if (q > 0) { const h = t - Math.sqrt(q) / len; if (h > 0.4 && h < best) best = h; }
+    }
+  }
+  return best;
+}
+
 // ---------- colours ----------
 const C = (hex) => new THREE.Color(hex);
 const PAL = {
   sand: C(0xd8c59a), wetSand: C(0xa89670), bed: C(0x6e6448), meadow: C(0x6f9a44), meadow2: C(0x86a64e), forest: C(0x3f6a2c),
   mtnGrass: C(0x5e7a45), rock: C(0x7c776e), snow: C(0xf0f3f7), desert: C(0xd9b77a), mesa: C(0xb4683f), swamp: C(0x4a5430),
-  mud: C(0x4d4632), wheat: C(0xcdb35a), crop: C(0x6f9a3a), soil: C(0x6d5236), gravel: C(0x77736a), dry: C(0xa59a5a),
+  mud: C(0x4d4632), wheat: C(0xcdb35a), crop: C(0x6f9a3a), soil: C(0x6d5236), gravel: C(0x77736a), dry: C(0xa59a5a), ash: C(0x5d584e), ash2: C(0x746a5a),
 };
 const _c = new THREE.Color(), _t = new THREE.Color();
 function mix(out, col, w) { out.r += col.r * w; out.g += col.g * w; out.b += col.b * w; }
@@ -63,6 +81,7 @@ function groundColor(out, x, z, h, ny) {
   }
   if (w.desert > 0) { _t.copy(PAL.desert).lerp(PAL.mesa, smooth(12, 22, h) * 0.85); mix(out, _t, w.desert); }
   if (w.swamp > 0) { _t.copy(PAL.swamp).lerp(PAL.mud, n); mix(out, _t, w.swamp); }
+  if (w.dead > 0) { _t.copy(PAL.ash).lerp(PAL.ash2, n); mix(out, _t, w.dead); }
   if (w.farm > 0) {
     const fi = Math.floor((x + 37) / 120), fj = Math.floor((z - 11) / 85), r = hash2(fi, fj);
     const f = r < 0.3 ? PAL.wheat : r < 0.55 ? PAL.crop : r < 0.72 ? PAL.soil : PAL.meadow2;
@@ -81,7 +100,7 @@ function groundColor(out, x, z, h, ny) {
 }
 
 // ---------- shared vegetation geometry ----------
-let VEG = null, vegMat = null, terrainMat = null;
+let VEG = null, VEGFAR = null, vegMat = null, terrainMat = null;
 function vegGeometry() {
   const cyl = (r0, r1, h, s = 6) => { const g = new THREE.CylinderGeometry(r0, r1, h, s, 1, true); g.translate(0, h / 2, 0); return g; };
   const ico = (r) => new THREE.IcosahedronGeometry(r, 0);
@@ -116,8 +135,31 @@ function vegGeometry() {
   const reedParts = [];
   for (let k = 0; k < 6; k++) { const a = k * 1.1, r = 0.25 + (k % 3) * 0.12; reedParts.push({ geo: new THREE.ConeGeometry(0.06, 1.8 + (k % 3) * 0.4, 3, 1, true), color: k % 2 ? 0x7d8a45 : 0x6b7a3a, pos: [Math.cos(a) * r, 1, Math.sin(a) * r] }); }
   const reeds = mergeColored(reedParts);
+  const deadBig = mergeColored([ // tall bare tree with forked branches
+    { geo: cyl(0.14, 0.45, 7, 6), color: 0x4d4740 },
+    { geo: cyl(0.05, 0.14, 3.4, 4), color: 0x544d45, pos: [0.15, 3.4, 0], rot: [0.2, 0, -0.85] }, { geo: cyl(0.05, 0.13, 3, 4), color: 0x4d4740, pos: [-0.1, 4.2, 0], rot: [-0.3, 0, 0.9] },
+    { geo: cyl(0.04, 0.12, 2.8, 4), color: 0x544d45, pos: [0, 4.8, 0.1], rot: [0.9, 0, 0.1] }, { geo: cyl(0.04, 0.11, 2.4, 4), color: 0x4d4740, pos: [0, 5.4, -0.1], rot: [-0.85, 0, -0.2] },
+    { geo: cyl(0.02, 0.06, 1.6, 3), color: 0x544d45, pos: [1.7, 5, 0.3], rot: [0, 0, 0.1] }, { geo: cyl(0.02, 0.06, 1.5, 3), color: 0x544d45, pos: [-1.6, 5.5, -0.4], rot: [0, 0, 0.1] },
+  ]);
+  const stump = mergeColored([{ geo: cyl(0.34, 0.5, 0.75, 8), color: 0x4a4038 }, { geo: (() => { const g = new THREE.CircleGeometry(0.34, 8); g.rotateX(-Math.PI / 2); return g; })(), color: 0x8d7a5e, pos: [0, 0.75, 0] }]);
+  const log = mergeColored([
+    { geo: cyl(0.24, 0.34, 5.5, 7), color: 0x4f463c, pos: [-2.7, 0.28, 0], rot: [0, 0, -Math.PI / 2] },
+    { geo: cyl(0.04, 0.1, 1.3, 4), color: 0x4f463c, pos: [0.6, 0.4, 0], rot: [0.7, 0, -0.5] }, { geo: cyl(0.04, 0.09, 1.1, 4), color: 0x4f463c, pos: [-0.8, 0.4, 0], rot: [-0.6, 0, -0.4] },
+  ]);
+  // light versions for the distance: same outline and colours, a fraction of the triangles
+  const open = (r, h, n) => new THREE.ConeGeometry(r, h, n, 1, true), oct = (r, sx = 1, sy = 1) => { const g = new THREE.OctahedronGeometry(r, 0); g.scale(sx, sy, sx); return g; };
+  const far = {
+    oak: [{ geo: cyl(0.2, 0.28, 3, 3), color: 0x5a3f2a }, { geo: (() => { const g = ico(2.35); g.scale(1.12, 0.95, 1.05); return g; })(), color: 0x4c8638, pos: [0.05, 4.05, 0] }],
+    pine: [{ geo: cyl(0.18, 0.25, 2.2, 3), color: 0x4a3524 }, { geo: open(2.35, 4.2, 5), color: 0x31602f, pos: [0, 3.9, 0] }, { geo: open(1.6, 4, 5), color: 0x386b3a, pos: [0, 6.9, 0] }],
+    swampTree: [{ geo: cyl(0.25, 0.65, 5, 3), color: 0x4f4636 }, { geo: (() => { const g = ico(2.75); g.scale(1.35, 0.6, 1.3); return g; })(), color: 0x525d2e, pos: [0.25, 5.1, -0.1] }],
+    dead: [{ geo: cyl(0.12, 0.3, 4.5, 3), color: 0x5b5248 }, { geo: cyl(0.05, 0.1, 2.2, 3), color: 0x5b5248, pos: [0.2, 2.8, 0], rot: [0, 0, -0.9] }, { geo: cyl(0.05, 0.1, 1.8, 3), color: 0x5b5248, pos: [-0.1, 3.4, 0], rot: [0.8, 0, 0.6] }],
+    deadBig: [{ geo: cyl(0.14, 0.45, 7, 3), color: 0x4d4740 }, { geo: cyl(0.05, 0.14, 3.4, 3), color: 0x544d45, pos: [0.15, 3.4, 0], rot: [0.2, 0, -0.85] }, { geo: cyl(0.05, 0.13, 3, 3), color: 0x4d4740, pos: [-0.1, 4.2, 0], rot: [-0.3, 0, 0.9] }, { geo: cyl(0.04, 0.12, 2.8, 3), color: 0x544d45, pos: [0, 4.8, 0.1], rot: [0.9, 0, 0.1] }],
+    bush: [{ geo: oct(1.05, 1.15, 0.85), color: 0x4c7a34, pos: [0, 0.6, 0] }],
+    reeds: [{ geo: open(0.3, 2, 3), color: 0x74823f, pos: [0, 1, 0] }],
+  };
+  VEGFAR = {}; for (const k in far) VEGFAR[k] = mergeColored(far[k]);
   // [geometry, collision radius, cast shadow]
-  return { oak: [oak, 0.35, 1], pine: [pine, 0.3, 1], swampTree: [swampTree, 0.6, 1], dead: [dead, 0.3, 1], cactus: [cactus, 0.4, 1], rock: [rock, 1, 1], bush: [bush, 0, 0], reeds: [reeds, 0, 0] };
+  return { oak: [oak, 0.35, 1], pine: [pine, 0.3, 1], swampTree: [swampTree, 0.6, 1], dead: [dead, 0.3, 1], cactus: [cactus, 0.4, 1], rock: [rock, 1, 1], bush: [bush, 0, 0], reeds: [reeds, 0, 0], deadBig: [deadBig, 0.45, 1], stump: [stump, 0.5, 1], log: [log, 0.45, 1] };
 }
 
 // ---------- trunk / boulder collisions ----------
@@ -200,43 +242,68 @@ function buildTile(ti, tj) {
   if (!road.empty) group.add(road.mesh(M.roadMat, false, true));
   if (!inter.empty) group.add(inter.mesh(M.interMat, false, true));
 
-  // vegetation + countryside buildings
   const rng = mulberry32(ti * 7919 + tj * 104729 + 17);
-  const lists = {}, cells = [], dens = G.quality === 'low' ? 0.45 : G.quality === 'medium' ? 0.75 : 1;
+  structures(ti, tj, x0, z0, rng, group, k);
+  scene.add(group);
+  const t = { k, ti, tj, x0, z0, group };
+  tiles.set(k, t);
+  return t;
+}
+
+// ---------- vegetation: grown in 40 m cells around the camera, drawn by scatter.js ----------
+const VC = 40, VN = 7, SP = VC / VN; // cell size, average spacing between plants
+const vegCells = new Map();
+function growCell(ci, cj) {
+  const x0 = -WH + ci * VC, z0 = -WH + cj * VC, lists = {}, keys = [];
+  const rng = mulberry32((ci * 73856093) ^ (cj * 19349663)), dens = G.quality === 'low' ? 0.5 : G.quality === 'medium' ? 0.75 : 1;
   const put = (type, x, z, s, y, tint) => {
-    (lists[type] = lists[type] || []).push({ x, z, s, y, r: rng() * 6.28, tint });
+    const r = rng() * 6.28, rock = type === 'rock';
+    let tt = tint ?? 0.85 + (r % 1) * 0.3;
+    if (type === 'bush' && tint === 1.6) tt = [1.5, 1.2, 0.7]; // dry desert scrub
+    if (rock && tint === 1.25) tt = [1.35, 1.0, 0.8]; // red desert rock
+    (lists[type] = lists[type] || []).push({ x, z, y: y - (rock ? 0.2 * s : 0.05), s, sy: rock ? 0.8 + (r % 1) * 0.6 : 1, ry: r, tint: tt });
     const cr = VEG[type][1] * s;
     if (cr > 0) {
       const ck = cellK(Math.floor(x / TG), Math.floor(z / TG));
-      let l = trunks.get(ck); if (!l) { l = []; trunks.set(ck, l); cells.push(ck); }
-      l.push(x, z, cr, y + (type === 'rock' ? s * 1.1 : 6));
+      let l = trunks.get(ck); if (!l) { l = []; trunks.set(ck, l); keys.push(ck); }
+      l.push(x, z, cr, y + (rock ? s * 1.1 : type === 'stump' ? 0.8 * s : type === 'log' ? 0.6 * s : 6));
     }
   };
-  const SP = 10;
-  for (let gj = 0; gj < TSZ / SP; gj++) for (let gi = 0; gi < TSZ / SP; gi++) {
-    const r0 = rng(), x = x0 + (gi + rng()) * SP, z = z0 + (gj + rng()) * SP, r1 = rng(), r2 = rng();
-    if (r0 > 0.6 * dens) continue; // nothing here (most cells), cheap early out
+  const skip = Math.max(Math.abs(x0 + VC / 2), Math.abs(z0 + VC / 2)) < LAND;
+  if (!skip) for (let gj = 0; gj < VN; gj++) for (let gi = 0; gi < VN; gi++) {
+    const r0 = rng(), x = x0 + (gi + rng()) * SP, z = z0 + (gj + rng()) * SP, p = rng(), r2 = rng();
+    if (r0 > dens) continue;
+    const w = biome(x, z), dom = dominant(w);
+    // open country is mostly empty: drop most of its plants before the expensive checks
+    const thin = dom === 'forest' ? 0.68 : dom === 'dead' ? 0.62 : dom === 'swamp' ? 0.68 : 0.2;
+    if (r0 > thin * dens) continue;
     const m = Math.max(Math.abs(x), Math.abs(z));
-    if (m < LAND + 40 || distRoad(x, z) < 13 || townAt(x, z, 14)) continue;
-    const y = groundAt(x, z), w = biome(x, z), dom = dominant(w);
-    const shore = y < SEA + 0.6;
+    if (m < LAND + 40 || distRoad(x, z) < 13 || townAt(x, z, 14) || inYard(x, z)) continue;
+    const y = groundAt(x, z), shore = y < SEA + 0.6;
     if (y < SEA - 0.5 && !(dom === 'swamp' && y > SEA - 0.9)) continue; // under water
-    const p = r1; // which thing, scaled by biome share
     if (dom === 'swamp') {
-      if (shore && p < 0.5) put('reeds', x, z, 0.8 + r2 * 0.6, y);
-      else if (p < 0.68) put('swampTree', x, z, 0.8 + r2 * 0.5, y);
-      else if (p < 0.78) put('dead', x, z, 0.8 + r2 * 0.6, y);
-      else if (p < 0.85 && !shore) put('bush', x, z, 0.8 + r2, y, 0.8);
+      if (shore && p < 0.4) put('reeds', x, z, 0.8 + r2 * 0.6, y);
+      else if (p < 0.76) put('swampTree', x, z, 0.75 + r2 * 0.6, y);
+      else if (p < 0.86) put('dead', x, z, 0.8 + r2 * 0.6, y);
+      else if (p < 0.96 && !shore) put('bush', x, z, 0.8 + r2, y, 0.8);
     } else if (shore) {
       if (p < 0.3 && y > SEA - 0.3) put('reeds', x, z, 0.8 + r2 * 0.5, y);
     } else if (dom === 'forest') {
-      if (p < 0.72) put(r2 < 0.55 ? 'oak' : 'pine', x, z, 0.85 + r2 * 0.6, y, 0.85 + r2 * 0.3);
-      else if (p < 0.85) put('bush', x, z, 0.8 + r2, y);
-      else if (p < 0.88) put('rock', x, z, 0.6 + r2, y);
+      if (p < 0.8) put(r2 < 0.55 ? 'oak' : 'pine', x, z, 0.85 + ((r2 * 7) % 1) * 0.65, y, 0.8 + ((r2 * 13) % 1) * 0.35);
+      else if (p < 0.93) put('bush', x, z, 0.8 + r2, y);
+      else if (p < 0.95) put('rock', x, z, 0.6 + r2, y);
+      else if (p < 0.965) put('log', x, z, 0.8 + r2 * 0.5, y);
+    } else if (dom === 'dead') {
+      if (p < 0.52) put('dead', x, z, 0.9 + r2 * 0.9, y, 0.75 + r2 * 0.4);
+      else if (p < 0.8) put('deadBig', x, z, 0.8 + r2 * 0.6, y, 0.75 + r2 * 0.4);
+      else if (p < 0.87) put('stump', x, z, 0.8 + r2 * 0.7, y);
+      else if (p < 0.93) put('log', x, z, 0.8 + r2 * 0.6, y);
+      else if (p < 0.96) put('rock', x, z, 0.5 + r2, y, 0.8);
+      else put('bush', x, z, 0.5 + r2 * 0.4, y, [1.15, 0.85, 0.75]);
     } else if (dom === 'mtn') {
       const snow = y > 130;
-      if (!snow && p < 0.55) put('pine', x, z, 0.8 + r2 * 0.7, y, y > 90 ? 1.25 : 0.9 + r2 * 0.2);
-      else if (p < (snow ? 0.06 : 0.62)) put('rock', x, z, 1 + r2 * 2.5, y, snow ? 1.3 : 1);
+      if (!snow && p < 0.6) put('pine', x, z, 0.8 + r2 * 0.7, y, y > 90 ? 1.25 : 0.9 + r2 * 0.2);
+      else if (p < (snow ? 0.06 : 0.66)) put('rock', x, z, 1 + r2 * 2.5, y, snow ? 1.3 : 1);
       else if (snow && p < 0.1) put('pine', x, z, 0.7 + r2 * 0.4, y, 1.7);
     } else if (dom === 'desert') {
       if (p < 0.05) put('cactus', x, z, 0.7 + r2 * 0.6, y);
@@ -252,28 +319,34 @@ function buildTile(ti, tj) {
       else if (p < 0.155) put('rock', x, z, 0.6 + r2 * 1.4, y);
     }
   }
-  const veg = new THREE.Group(), tc = new THREE.Color();
-  for (const type in lists) {
-    const L = lists[type], [geo, , cast] = VEG[type];
-    const im = new THREE.InstancedMesh(geo, vegMat, L.length);
-    L.forEach((t, i) => {
-      _e.set(0, t.r, 0); _q.setFromEuler(_e); _p.set(t.x, t.y - (type === 'rock' ? 0.2 * t.s : 0.05), t.z);
-      _s.set(t.s, t.s * (type === 'rock' ? 0.8 + (t.r % 1) * 0.6 : 1), t.s);
-      _m4.compose(_p, _q, _s); im.setMatrixAt(i, _m4);
-      const tt = t.tint ?? 0.85 + (t.r % 1) * 0.3; tc.setRGB(tt, tt, tt);
-      if (type === 'bush' && t.tint === 1.6) tc.setRGB(1.5, 1.2, 0.7); // dry desert scrub
-      if (type === 'rock' && t.tint === 1.25) tc.setRGB(1.35, 1.0, 0.8); // red desert rock
-      im.setColorAt(i, tc);
-    });
-    im.castShadow = !!cast && G.quality === 'high'; im.receiveShadow = false;
-    im.computeBoundingSphere();
-    veg.add(im);
+  const k = 'v' + ci + ',' + cj;
+  vegCells.set(k, { cx: x0 + VC / 2, cz: z0 + VC / 2, keys });
+  if (Object.keys(lists).length) addCell(k, x0, z0, VC, lists);
+}
+// ground cleared around barns, cabins and shacks
+const yards = new Map();
+const inYard = (x, z) => { const l = yards.get(tkey(Math.floor((x + WH) / TSZ), Math.floor((z + WH) / TSZ))); return !!l && l.some((y) => x > y[0] && x < y[2] && z > y[1] && z < y[3]); };
+let ring = [], ringKey = '', ringI = 0, vegQ = '';
+export function clearVegetation() { for (const [k, c] of vegCells) { for (const t of c.keys) trunks.delete(t); dropCell(k); } vegCells.clear(); ringKey = ''; }
+function updateVegetation(cam, vegFar, first) {
+  if (vegQ !== G.quality) { vegQ = G.quality; clearVegetation(); }
+  const ci = Math.floor((cam.x + WH) / VC), cj = Math.floor((cam.z + WH) / VC), key = ci + ',' + cj + ',' + vegFar;
+  if (key !== ringKey) { // new neighbourhood: list missing cells nearest first, forget far ones
+    ringKey = key; ring = []; ringI = 0;
+    const R = Math.ceil(vegFar / VC) + 1;
+    for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const d = Math.hypot(i, j) * VC; if (d < vegFar + VC && !vegCells.has('v' + (ci + i) + ',' + (cj + j))) ring.push([d, ci + i, cj + j]); }
+    ring.sort((a, b) => a[0] - b[0]);
+    for (const [k, c] of vegCells) if (Math.hypot(c.cx - cam.x, c.cz - cam.z) > vegFar + 160) { for (const t of c.keys) trunks.delete(t); dropCell(k); vegCells.delete(k); }
   }
-  structures(ti, tj, x0, z0, rng, group, k);
-  scene.add(group, veg);
-  const t = { k, ti, tj, x0, z0, group, veg, cells };
-  tiles.set(k, t);
-  return t;
+  const t0 = performance.now(), budget = first ? 1e9 : ring.length - ringI > 500 ? 4 : 1.5;
+  for (; ringI < ring.length; ringI++) {
+    const [d, i, j] = ring[ringI];
+    if (i < 0 || j < 0 || i >= (2 * WH) / VC || j >= (2 * WH) / VC || vegCells.has('v' + i + ',' + j)) continue;
+    // wait for the terrain tile under it
+    if (!tiles.has(tkey(Math.floor((i * VC) / TSZ), Math.floor((j * VC) / TSZ)))) { if (!first) { ringKey = ''; break; } continue; }
+    growCell(i, j);
+    if (performance.now() - t0 > budget && d > 110) { ringI++; break; } // plants right around you never wait
+  }
 }
 
 // farmsteads, cabins and shacks a little way off the highways
@@ -300,6 +373,7 @@ function structures(ti, tj, x0, z0, rng, group, k) {
     if (hi - lo > 2.2 || lo < SEA + 0.4) continue;
     const dom = dominant(biome(x, z)), b = lo - 0.3;
     placed++;
+    if (addCol) { if (!yards.has(k)) yards.set(k, []); yards.get(k).push([x - 28, z - 12, x + 20, z + 16]); }
     if (dom === 'farm' || (dom === 'meadow' && r < 0.5)) { // red barn, silo and farmhouse
       F('warehouse').walls(x - 9, b, z - 6, x + 9, b + 6.5, z + 6, col(0xa83a2a), 32, 24);
       gable(x - 9, z - 6, x + 9, z + 6, b + 6.5, 3.5, col(0x4a4a4a), col(0xa83a2a));
@@ -342,11 +416,8 @@ function structures(ti, tj, x0, z0, rng, group, k) {
 }
 
 function disposeTile(t) {
-  for (const grp of [t.group, t.veg]) {
-    scene.remove(grp);
-    grp.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh) o.geometry.dispose(); });
-  }
-  for (const ck of t.cells) trunks.delete(ck);
+  scene.remove(t.group);
+  t.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
   tiles.delete(t.k);
 }
 
@@ -433,12 +504,11 @@ function buildTowns() {
     sign('WELCOME TO ' + T.name.toUpperCase(), sx, 2.6, sz + 0.12, 7, 1.4, '#1e4d2b', '#ffffff', '#ffd23f');
     for (const s in fac) if (!fac[s].empty) grp.add(fac[s].mesh(M.facadeMats[s]));
     grp.add(roof.mesh(M.roofMat), prop.mesh(M.propMat), sw.mesh(M.swMat, false, true), road.mesh(M.roadMat, false, true), inter.mesh(M.interMat, false, true));
-    // street lamps & yard trees (instanced)
-    const lampIm = new THREE.InstancedMesh(M.lampG, M.lampMat, lamps.length), headIm = new THREE.InstancedMesh(M.headG, G.world.lampHeadMat, lamps.length);
-    lamps.forEach((l, n) => { _e.set(0, l.ry, 0); _q.setFromEuler(_e); _p.set(l.x, 0, l.z); _m4.compose(_p, _q, _s.set(1, 1, 1)); lampIm.setMatrixAt(n, _m4); headIm.setMatrixAt(n, _m4); });
-    const treeIm = new THREE.InstancedMesh(M.treeG, M.treeMat, trees.length);
-    trees.forEach((t, n) => { _e.set(0, n * 1.7, 0); _q.setFromEuler(_e); _p.set(t.x, 0, t.z); _m4.compose(_p, _q, _s.set(t.s, t.s, t.s)); treeIm.setMatrixAt(n, _m4); addCollider(t.x - 0.3, t.z - 0.3, t.x + 0.3, t.z + 0.3, 5); });
-    for (const im of [lampIm, headIm, treeIm]) { im.computeBoundingSphere(); im.castShadow = im !== headIm; grp.add(im); }
+    // street lamps & yard trees
+    const by = new Map(), at = (l) => { const i = Math.floor(l.x / 80), j = Math.floor(l.z / 80), k = 't' + i + ',' + j; if (!by.has(k)) by.set(k, { x: i * 80, z: j * 80, L: { lamp: [], lampHead: [], tree: [] } }); return by.get(k).L; };
+    for (const l of lamps) { const it = { x: l.x, y: 0, z: l.z, ry: l.ry }; at(l).lamp.push(it); at(l).lampHead.push(it); }
+    trees.forEach((t, n) => { at(t).tree.push({ x: t.x, y: 0, z: t.z, s: t.s, ry: n * 1.7 }); addCollider(t.x - 0.3, t.z - 0.3, t.x + 0.3, t.z + 0.3, 5); });
+    for (const [k, c] of by) addCell(k, c.x, c.z, 80, c.L);
     scene.add(grp);
     townGroups.push({ grp, x: T.cx, z: T.cz });
   }
@@ -472,6 +542,7 @@ export function buildCountry(sc) {
   scene = sc;
   VEG = vegGeometry();
   vegMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
+  for (const k in VEG) scatterType(k, VEG[k][0], vegMat, { far: VEGFAR[k], cast: VEG[k][2] ? 'high' : false });
   // subtle detail texture so the ground isn't flat colour
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const x = c.getContext('2d'), img = x.createImageData(128, 128), rr = mulberry32(99);
@@ -508,17 +579,17 @@ export function updateTerrain(cam, far, first = false) {
   const sw = inCity(cam.x, cam.z) ? 0 : biome(cam.x, cam.z).swamp;
   const swk = smooth(0.2, 0.7, sw);
   water.material.color.copy(WATER_BLUE).lerp(WATER_SWAMP, swk); water.material.roughness = 0.12 + swk * 0.5;
-  const vegFar = G.quality === 'low' ? 230 : G.quality === 'medium' ? 330 : 430;
+  const vegFar = G.quality === 'low' ? 340 : G.quality === 'medium' ? 440 : 540; // about where the haze hides everything
   const rectD = (x0, z0) => Math.hypot(Math.max(x0 - cam.x, 0, cam.x - x0 - TSZ), Math.max(z0 - cam.z, 0, cam.z - z0 - TSZ));
   for (const t of tiles.values()) {
     const d = rectD(t.x0, t.z0);
     if (d > far + 700) { disposeTile(t); continue; }
-    t.group.visible = d < far; t.veg.visible = d < vegFar;
+    t.group.visible = d < far;
   }
   for (const tg of townGroups) tg.grp.visible = Math.hypot(tg.x - cam.x, tg.z - cam.z) < far + 260;
   const ti0 = clamp(Math.floor((cam.x - far + WH) / TSZ), 0, NT - 1), ti1 = clamp(Math.floor((cam.x + far + WH) / TSZ), 0, NT - 1);
   const tj0 = clamp(Math.floor((cam.z - far + WH) / TSZ), 0, NT - 1), tj1 = clamp(Math.floor((cam.z + far + WH) / TSZ), 0, NT - 1);
-  let budget = first ? 99 : 1, t0 = performance.now();
+  let budget = first ? 99 : 1, t0 = performance.now(), busy = false;
   while (budget-- > 0) {
     let best = null, bd = Infinity;
     for (let ti = ti0; ti <= ti1; ti++) for (let tj = tj0; tj <= tj1; tj++) {
@@ -528,11 +599,14 @@ export function updateTerrain(cam, far, first = false) {
     }
     if (!best) break;
     // spread the work: heights one frame, the mesh the next (smoother while driving)
+    busy = !first;
     if (!first && !hcache.has(tkey(best[0], best[1]))) { tileHeights(best[0], best[1]); break; }
     const t = buildTile(best[0], best[1]);
-    t.group.visible = bd < far; t.veg.visible = bd < vegFar;
+    t.group.visible = bd < far;
     if (!first && performance.now() - t0 > 6) break;
   }
+  if (busy && !(ring.length > ringI && ring[ringI][0] < 130)) return; // ground first, plants next frame
+  if (!inCity(cam.x, cam.z) || LAND - Math.max(Math.abs(cam.x), Math.abs(cam.z)) < vegFar) updateVegetation(cam, vegFar, first);
 }
 
 // ---------- world map (top-down image of the island) ----------

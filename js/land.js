@@ -35,6 +35,7 @@ export const REGIONS = [
   { name: 'Whispering Woods', x: -5600, z: -1600 },
   { name: 'Sundown Desert', x: -5200, z: 4600 },
   { name: 'Blackwater Swamp', x: 2400, z: 5600 },
+  { name: 'Hollow Dead Forest', x: 4300, z: 3300 },
   { name: 'Greenfield Farms', x: 5600, z: -1800 },
   { name: 'Harbor Bay', x: LAND + 450, z: 560 },
 ];
@@ -146,8 +147,9 @@ export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); r
 
 // ---------- biomes ----------
 // Weights of each biome at a point: mountains (north), forest (west), desert (south-west),
-// swamp (south), farms & lakes (east) and meadows in between.
-const W = { mtn: 0, forest: 0, desert: 0, swamp: 0, farm: 0, meadow: 0 };
+// swamp (south), dead forest (south-east), farms & lakes (east) and meadows in between.
+const W = { mtn: 0, forest: 0, desert: 0, swamp: 0, farm: 0, dead: 0, meadow: 0 };
+const DEAD = { x: 4300, z: 3300 }; // the dead forest, between the farms and the swamp
 export function biome(x, z) {
   const wx = x + (fbm(x * 0.0004 + 50, z * 0.0004) - 0.5) * 1800, wz = z + (fbm(x * 0.0004, z * 0.0004 + 80) - 0.5) * 1800;
   const mtn = smooth(2300, 4000, -wz);
@@ -156,8 +158,10 @@ export function biome(x, z) {
   const swamp = smooth(2300, 3800, wz) * (1 - smooth(1500, 3000, -wx));
   const forest = smooth(1700, 3200, -wx) * (1 - desertZ) * (1 - mtn);
   const farm = smooth(1700, 3200, wx) * (1 - mtn) * (1 - swamp);
-  const sum = mtn + desert + swamp + forest + farm, meadow = Math.max(0, 1 - sum), tot = sum + meadow;
-  W.mtn = mtn / tot; W.forest = forest / tot; W.desert = desert / tot; W.swamp = swamp / tot; W.farm = farm / tot; W.meadow = meadow / tot;
+  const dead = 1 - smooth(1350, 2050, Math.hypot(wx - DEAD.x, wz - DEAD.z)), live = 1 - dead;
+  const sum = (mtn + desert + swamp + forest + farm) * live + dead, meadow = Math.max(0, 1 - sum), tot = sum + meadow;
+  const k = live / tot;
+  W.mtn = mtn * k; W.forest = forest * k; W.desert = desert * k; W.swamp = swamp * k; W.farm = farm * k; W.dead = dead / tot; W.meadow = meadow / tot;
   return W;
 }
 export function dominant(w) {
@@ -182,6 +186,7 @@ function rawHeight(x, z, w) {
   }
   if (w.swamp > 0.01) h += w.swamp * (SEA + 0.5 + (fbm(x * 0.007 + 13, z * 0.007) - 0.5) * 2.8);
   if (w.farm > 0.01) h += w.farm * (1.5 + fbm(x * 0.0015 - 3, z * 0.0015) * 7);
+  if (w.dead > 0.01) h += w.dead * (1.2 + fbm(x * 0.0028 + 70, z * 0.0028) * 15);
   // lakes (not in the desert or high up)
   const L = fbm(x * 0.0011 + 300, z * 0.0011 - 200, 3), lw = (1 - w.desert) * (1 - w.mtn * 0.6) * (1 - w.swamp);
   if (L > 0.6 && lw > 0) h -= (L - 0.6) * 140 * lw;

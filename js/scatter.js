@@ -1,0 +1,89 @@
+// Draws everything that is scattered around the world in large numbers (trees, plants, rocks, street lamps).
+// Items live in small square cells. Whenever the camera moves or turns, only the cells that can be seen are
+// copied into one shared instanced mesh per model: full models up close, light ones further away.
+import * as THREE from 'three';
+import { G } from './state.js';
+
+const types = {}, cells = new Map();
+let scene = null, dirty = true;
+const last = { x: 1e9, z: 1e9, yaw: 9, half: 0, q: '' };
+const LOD = { low: 45, medium: 65, high: 95 }; // full-detail distance
+const _d = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+
+export function initScatter(sc) { scene = sc; }
+// opt: { far: light geometry, mat, cast: 'always' | 'high' | false, order, max: view distance, visible: () => bool }
+export function scatterType(name, geo, mat, opt = {}) {
+  types[name] = { name, geo: [geo, opt.far || null], mat, opt, mesh: [null, null], n: [0, 0] };
+}
+function ensure(t, k, need) {
+  const old = t.mesh[k];
+  if (old && old.instanceMatrix.count >= need) return old;
+  const cap = Math.max(64, Math.ceil(need * 1.4));
+  if (old) { scene.remove(old); old.dispose(); }
+  const im = new THREE.InstancedMesh(t.geo[k], t.mat, cap);
+  im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  im.frustumCulled = false; im.matrixAutoUpdate = false; im.count = 0;
+  if (t.opt.order) im.renderOrder = t.opt.order;
+  scene.add(im);
+  return (t.mesh[k] = im);
+}
+// lists: { type: [{ x, y, z, s, sy, ry, tint: number | [r, g, b] }] }
+export function addCell(key, x0, z0, size, lists) {
+  const c = { cx: x0 + size / 2, cz: z0 + size / 2, r: size * 0.71 + 3, data: [] };
+  for (const name in lists) {
+    const L = lists[name]; if (!L.length) continue;
+    const mats = new Float32Array(L.length * 16), cols = new Float32Array(L.length * 3);
+    L.forEach((t, i) => {
+      _e.set(0, t.ry || 0, 0); _q.setFromEuler(_e); _p.set(t.x, t.y, t.z); const s = t.s ?? 1; _s.set(s, s * (t.sy ?? 1), s);
+      _m.compose(_p, _q, _s).toArray(mats, i * 16);
+      const k = t.tint ?? 1; if (typeof k === 'number') cols.fill(k, i * 3, i * 3 + 3); else cols.set(k, i * 3);
+    });
+    c.data.push({ t: types[name], n: L.length, mats, cols });
+  }
+  cells.set(key, c); dirty = true;
+}
+export function dropCell(key) { if (cells.delete(key)) dirty = true; }
+export const hasCell = (key) => cells.has(key);
+
+export function updateScatter(cam, far) {
+  const cm = G.camera; cm.getWorldDirection(_d);
+  const flat = Math.hypot(_d.x, _d.z), yaw = Math.atan2(_d.x, _d.z);
+  // half the horizontal view angle; looking steeply up or down widens what is on screen
+  let half = Math.atan(Math.tan((cm.fov * Math.PI) / 360) * cm.aspect) + 0.3;
+  if (flat < 0.75) half = Math.PI;
+  let dy = Math.abs(yaw - last.yaw); if (dy > Math.PI) dy = 2 * Math.PI - dy;
+  if (!dirty && last.q === G.quality && Math.abs(half - last.half) < 0.08 && dy < 0.16 && Math.hypot(cam.x - last.x, cam.z - last.z) < 8) { night(); return; }
+  dirty = false; last.x = cam.x; last.z = cam.z; last.yaw = yaw; last.half = half; last.q = G.quality;
+  const lod = LOD[G.quality] || 65, keep = G.quality === 'low' ? 30 : 100; // things behind you still cast shadows into view
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), near = [], light = [];
+  for (const k in types) types[k].n[0] = types[k].n[1] = 0;
+  for (const c of cells.values()) {
+    const dx = c.cx - cam.x, dz = c.cz - cam.z, d = Math.hypot(dx, dz);
+    if (d - c.r > far) continue;
+    if (d > keep + c.r) { const a = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / d))); if (a > half + Math.asin(Math.min(1, c.r / d))) continue; }
+    const isNear = d - c.r * 0.5 < lod;
+    for (const e of c.data) {
+      if (e.t.opt.max && d - c.r > e.t.opt.max) continue;
+      const k = isNear || !e.t.geo[1] ? 0 : 1;
+      e.t.n[k] += e.n; (k ? light : near).push(e);
+    }
+  }
+  for (const [k, list] of [[0, near], [1, light]]) {
+    for (const n in types) { const t = types[n]; if (t.n[k]) ensure(t, k, t.n[k]); if (t.mesh[k]) { t.mesh[k].count = t.n[k]; t.n[k] = 0; } }
+    for (const e of list) {
+      const im = e.t.mesh[k], o = e.t.n[k];
+      im.instanceMatrix.array.set(e.mats, o * 16); im.instanceColor.array.set(e.cols, o * 3); e.t.n[k] = o + e.n;
+    }
+    for (const n in types) {
+      const t = types[n], im = t.mesh[k]; if (!im) continue;
+      im.visible = im.count > 0;
+      im.castShadow = k === 0 && (t.opt.cast === 'always' || (t.opt.cast === 'high' && G.quality === 'high'));
+      if (!im.count) continue;
+      for (const [a, w] of [[im.instanceMatrix, 16], [im.instanceColor, 3]]) { a.clearUpdateRanges(); a.addUpdateRange(0, im.count * w); a.needsUpdate = true; }
+    }
+  }
+  night();
+}
+// some items (light pools on the road) only exist at night
+function night() { for (const k in types) { const t = types[k]; if (t.opt.visible) for (const im of t.mesh) if (im) im.visible = im.count > 0 && t.opt.visible(); } }

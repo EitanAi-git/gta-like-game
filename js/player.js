@@ -4,6 +4,8 @@ import { G, diff } from './state.js';
 import { Character } from './character.js';
 import { key, keyPressed, mouse, analog } from './input.js';
 import { clamp, damp, dampAngle, lerp, wrapAngle } from './util.js';
+import { inCity } from './land.js';
+import { rayTrunks } from './terrain.js';
 import { collideCircle, groundHeight, rayBuildings, SEA } from './world.js';
 import { WEAPONS, WEAPON_ORDER, raycast, applyHit, tracer, muzzleFlash, crime, fireRocket, sprayCone, taserShot } from './combat.js';
 import { spawnPed, scareNear } from './peds.js';
@@ -370,7 +372,8 @@ export function updateCamera(dt) {
   const cp = Math.cos(c.pitch);
   fwd.set(Math.sin(c.yaw) * cp, -Math.sin(c.pitch), Math.cos(c.yaw) * cp);
   back.copy(fwd).negate();
-  const t = rayBuildings(pivot, back, dist + 0.3);
+  let t = rayBuildings(pivot, back, dist + 0.3);
+  if (!inCity(pivot.x, pivot.z)) t = Math.min(t, rayTrunks(pivot, back, dist + 0.3));
   const d = Math.max(0.5, Math.min(dist, t - 0.3));
   c.dist = d < c.dist ? d : damp(c.dist, d, 5, dt);
   cam.position.copy(pivot).addScaledVector(back, c.dist);

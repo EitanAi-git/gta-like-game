@@ -1,7 +1,7 @@
 // Pedestrians, cops, gangs, criminals and other NPCs: walking, hanging out, fleeing,
 // fighting each other or the player, ragdolls, pepper-spray/taser stuns and surrender.
 import * as THREE from 'three';
-import { G, diff } from './state.js';
+import { G, diff, newId } from './state.js';
 import { Character, randomLook } from './character.js';
 import { clamp, rand, randInt, pick, dampAngle, damp } from './util.js';
 import { blockRect, collideCircle, groundHeight, N, HALF, CELL, lineOfSight, GANGS, gangAtBlock, blockIndex } from './world.js';
@@ -39,7 +39,9 @@ const CROSS = { 0: [[-1, 0, 1], [0, -1, 3]], 1: [[1, 0, 0], [0, -1, 2]], 2: [[1,
 
 export class Ped {
   constructor(kind, x, z, opts = {}) {
-    this.kind = kind;
+    this.kind = kind; this.id = newId();
+    // crime.js: offender = the incident they are wanted for, passive = runs instead of fighting police
+    this.offender = null; this.passive = false; this.cuffed = false;
     this.gang = opts.gang || null;
     let look = { ...randomLook(), ...(LOOK[kind] || {}) };
     if (kind === 'gang' && this.gang) { const g = GANGS[this.gang]; look = { ...look, shirt: g.color, cap: new THREE.Color(g.color).multiplyScalar(0.55).getHex() }; }
@@ -97,7 +99,7 @@ export class Ped {
     if (Math.random() < 0.3) G.audio && G.audio.scream(this.pos);
   }
   scare(from) {
-    if (this.dead || this.state === 'stunned' || this.state === 'handsup' || this.state === 'waiting') return;
+    if (this.dead || this.cuffed || this.state === 'scripted' || this.state === 'stunned' || this.state === 'handsup' || this.state === 'waiting') return;
     if (this.kind === 'civ' && this.state !== 'fight') this.flee(from);
     else if (this.kind === 'gang' || this.kind === 'guard' || this.kind === 'crim') { if (!this.target) this.state = 'combat'; }
   }
@@ -105,12 +107,14 @@ export class Ped {
   surrender(t = 6) {
     if (this.dead || this.state === 'ragdoll' || this.state === 'stunned' || this.state === 'getup') return false;
     if (this.kind !== 'civ' && this.kind !== 'crim') return false;
+    if (this.cuffed) return false;
+    if (this.offender && !this.passive && Math.random() < 0.7) return false;
     if (this.kind === 'crim' && this.state === 'combat' && Math.random() < 0.6) return false;
     this.state = 'handsup'; this.stateT = t; this.speed = 0; this.char.pose('handsup');
     return true;
   }
   stun(kind, t, src) {
-    if (this.dead) return;
+    if (this.dead || this.cuffed) return;
     if (src === 'player') this.crimeFromPlayer(false);
     this.stunKind = kind; this.state = 'stunned'; this.stateT = t; this.speed = 0;
     if (kind === 'taser') this.char.setDead(true); else this.char.pose('cover');
@@ -137,6 +141,7 @@ export class Ped {
       return;
     }
     if (killed) { this.die(src); return; }
+    if (this.cuffed) return;
     if (this.state === 'stunned' || this.state === 'handsup') this.state = 'idle';
     if (this.kind === 'civ') {
       if (this.tough && src === 'player' && !opts.explosion) { this.state = 'fight'; this.aggro = true; }
@@ -171,14 +176,14 @@ export class Ped {
     if (this.isCop) return G.wanted.stars > 0;
     const d = this.pos.distanceTo(P.worldPos());
     if (this.kind === 'gang') return !!this.gang && C.faction !== this.gang && GANGS[this.gang].rival === C.faction && d < 24;
-    if (this.kind === 'crim') return C.faction === 'police' && C.onDuty && d < 30;
+    if (this.kind === 'crim') return !this.passive && !this.cuffed && C.faction === 'police' && C.onDuty && d < 30;
     return false;
   }
   hostileToPed(o) {
     if (o === this || o.dead || o.removed || o.state === 'ragdoll') return false;
     if (this.kind === 'gang' && o.kind === 'gang') return this.gang !== o.gang;
-    if (this.isCop) return o.kind === 'crim' || ((o.kind === 'gang' || o.kind === 'guard') && o.target === 'player' && G.career.faction === 'police');
-    if (this.kind === 'crim') return o.isCop;
+    if (this.isCop) return (o.kind === 'crim' && !o.passive && !o.cuffed && !o.subdued && o.state !== 'scripted') || ((o.kind === 'gang' || o.kind === 'guard') && o.target === 'player' && G.career.faction === 'police');
+    if (this.kind === 'crim') return o.isCop && !this.passive && !this.cuffed;
     if (this.kind === 'gang' && this.target === null && o.isCop) return false;
     return false;
   }
@@ -259,10 +264,22 @@ export class Ped {
       }
       case 'getup':
         if (this.stateT <= 0) {
-          this.char.setDead(false); this.char.setWeapon(this.weapon);
-          if (this.kind === 'civ') this.flee(pp); else this.state = 'combat';
+          this.char.setDead(false); this.char.setWeapon(this.cuffed ? null : this.weapon);
+          if (this.cuffed) { this.state = 'cuffed'; this.char.pose('cuffed'); }
+          else if (this.kind === 'civ') this.flee(pp); else this.state = 'combat';
         }
         break;
+      case 'scripted': break; // crime.js moves them
+      case 'cuffed': {
+        // walks along with whoever arrested them, or waits to be collected
+        const o = this.escortBy, pl = G.crimes && G.crimes.escort === this;
+        const to = pl ? G.player.pos : o && !o.dead && !o.removed ? o.pos : null;
+        this.speed = 0;
+        if (to && Math.hypot(to.x - this.pos.x, to.z - this.pos.z) > 1.5) this.moveToward(to.x, to.z, Math.hypot(to.x - this.pos.x, to.z - this.pos.z) > 4 ? 5.5 : 2.4, dt);
+        if (o && o.removed) this.remove();
+        if (!to && (this.leaveT = (this.leaveT ?? 20) - dt) <= 0 && (this.leaveT < -40 || !inView(this.pos.x, this.pos.z, pp, 60))) this.remove();
+        break;
+      }
       case 'idle': case 'waiting':
         this.speed = 0;
         break;
@@ -295,11 +312,12 @@ export class Ped {
     }
     const r = this.char.root;
     r.position.copy(this.pos); r.rotation.y = this.h;
-    r.visible = G.camera.position.distanceTo(this.pos) < 140;
+    r.visible = !this.hidden && G.camera.position.distanceTo(this.pos) < 140;
     if (!r.visible) return;
     if (!still && this.state !== 'stunned' && this.state !== 'handsup') {
       const aiming = this.state === 'combat' && !MELEE[this.weapon] && this.speed < 0.5;
-      this.char.animate(dt, this.speed, aiming, this.weapon === 'smg' || this.weapon === 'rifle' || this.weapon === 'shotgun');
+      this.char.animate(dt, this.speed, aiming || (this.state === 'scripted' && !MELEE[this.weapon] && this.kind === 'crim' && this.speed < 0.5), this.weapon === 'smg' || this.weapon === 'rifle' || this.weapon === 'shotgun');
+      if (this.cuffed) { this.char.armL.rotation.set(0.55, 0, 0.45); this.char.armR.rotation.set(0.55, 0, -0.45); }
     }
   }
   targetPos() {
@@ -347,7 +365,7 @@ export class Ped {
     }
     const los = d < 70 && lineOfSight(this.pos.x, this.pos.y + 1.6, this.pos.z, tp.x, tp.y + 1.1, tp.z);
     const ideal = this.kind === 'swat' ? 16 : 13;
-    if (!los || d > ideal + 8) this.moveToward(tp.x, tp.z, 5 * this.copK, dt);
+    if (!los || d > ideal + 8) this.moveToward(tp.x, tp.z, this.isCop && !vsPlayer ? 8 : 5 * this.copK, dt); // officers sprint after criminals
     else { this.speed = 0; this.h = dampAngle(this.h, Math.atan2(dx, dz), 12, dt); }
     this.fireT -= dt;
     if (this.fireT <= 0 && los && d < 60) {
@@ -431,7 +449,9 @@ export function updatePeds(dt) {
     if (p.kind === 'civ' && !p.mission) { civs++; if (d > 150) p.remove(); }
     if (p.kind === 'gang' && !p.mission) { gangs++; if (d > 170) p.remove(); }
     if (p.dead && (p.deadT > 45 || (p.deadT > 8 && d > 60))) p.remove();
-    if (!p.mission && (p.isCop || p.kind === 'guard' || p.kind === 'crim') && G.wanted.stars === 0 && d > 90 && !p.target) p.remove();
+    if (!p.mission && (p.isCop || p.kind === 'guard' || p.kind === 'crim') && G.wanted.stars === 0 && d > (p.offender || p.unit ? 330 : 90) && !p.target) p.remove();
+    if (!p.mission && p.cuffed && d > 90) p.remove();
+    if (p.unit && p.state === 'leave' && d > 80) p.remove();
   }
   spawnT -= dt;
   if (civs < desired && spawnT <= 0) {

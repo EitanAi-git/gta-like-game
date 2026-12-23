@@ -8,7 +8,7 @@ import { mergeColored } from './geom.js';
 
 import { N, CELL, ROAD, BLOCK, SW, HALF, LANE, LAND, roadC, inCity, terrainHeight, SEA, neighbors, nearestNode, findPath, randomLaneSpot } from './land.js';
 import { buildCountry, groundAt, updateTerrain } from './terrain.js';
-export { N, CELL, ROAD, BLOCK, SW, HALF, LANE, LAND, roadC, neighbors, nearestNode, findPath, randomLaneSpot, SEA };
+export { inCity, N, CELL, ROAD, BLOCK, SW, HALF, LANE, LAND, roadC, neighbors, nearestNode, findPath, randomLaneSpot, SEA };
 export const CH = 4; // blocks per render chunk
 const NC = Math.ceil(N / CH);
 
@@ -100,6 +100,7 @@ export function collideCircle(pos, r, y = 0) {
   if (extraCollide.fn) { const h = extraCollide.fn(pos, r, y); if (h) hit = h; }
   return hit;
 }
+import { initScatter, scatterType, addCell, updateScatter } from './scatter.js';
 export const extraCollide = { fn: null }; // tree trunks & boulders in the countryside
 // Nearest building hit along a 3D ray (walks the collider grid with a 2D DDA); returns distance or maxT.
 export function rayBuildings(o, d, maxT) {
@@ -664,14 +665,15 @@ export function buildWorld(scene) {
   const palmG = mergeColored(palmParts);
 
   // ---------- assemble chunks ----------
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3(), tc = new THREE.Color();
-  const instanced = (geo, mat, list, fn, cast = true) => {
-    if (!list.length) return null;
-    const im = new THREE.InstancedMesh(geo, mat, list.length);
-    list.forEach((it, k) => { fn(it, k, im); im.setMatrixAt(k, m4); });
-    im.castShadow = cast; im.computeBoundingSphere();
-    return im;
-  };
+  const tc = new THREE.Color(), lampFar = (() => { const g = new THREE.CylinderGeometry(0.09, 0.12, 7, 3, 1, true); g.translate(0, 3.5, 0); return mergeColored([{ geo: g, color: 0xffffff }, { geo: armG, color: 0xffffff }]); })();
+  const treeFar = mergeColored([{ geo: (() => { const g = new THREE.CylinderGeometry(0.16, 0.26, 2.8, 3, 1, true); g.translate(0, 1.4, 0); return g; })(), color: 0x5a3f2a },
+    { geo: (() => { const g = new THREE.IcosahedronGeometry(1.95, 0); g.scale(1.2, 1, 1.05); return g; })(), color: 0x4f8a3a, pos: [0.05, 3.85, 0] }, { geo: new THREE.IcosahedronGeometry(1.15, 0), color: 0x548f3c, pos: [0.1, 4.9, -0.2] }]);
+  const palmFarParts = [{ geo: new THREE.CylinderGeometry(0.12, 0.2, 7.4, 3, 1, true), color: 0x82633f, pos: [0.35, 3.65, 0], rot: [0, 0, -0.1] }];
+  for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2, g = new THREE.PlaneGeometry(0.5, 3.2); g.rotateX(-Math.PI / 2); g.translate(0, 0, 1.6); g.rotateX(0.45); g.rotateY(a); const back = g.clone(); back.index.array.reverse(); palmFarParts.push({ geo: g, color: k % 2 ? 0x3f8a3a : 0x4c9a40, pos: [0.75, 7.3, 0] }, { geo: back, color: k % 2 ? 0x3f8a3a : 0x4c9a40, pos: [0.75, 7.3, 0] }); }
+  initScatter(scene);
+  scatterType('lamp', lampG, lampMat, { far: lampFar, cast: 'always', max: 420 }); scatterType('lampHead', headG, lampHeadMat, { max: 420 });
+  scatterType('pool', poolG, poolMat, { order: 2, max: 420, visible: () => G.night > 0.05 }); // light pools only matter at night
+  scatterType('tree', treeG, treeMat, { far: treeFar, cast: 'always', max: 480 }); scatterType('palm', palmG, treeMat, { far: mergeColored(palmFarParts), cast: 'always', max: 480 });
   for (const ck of chunks) {
     const g = new THREE.Group(), det = new THREE.Group();
     for (const s of styleNames) if (!ck.facade[s].empty) g.add(ck.facade[s].mesh(facadeMats[s]));
@@ -682,17 +684,12 @@ export function buildWorld(scene) {
     if (!ck.road.empty) g.add(ck.road.mesh(roadMat, false, true));
     if (!ck.inter.empty) g.add(ck.inter.mesh(interMat, false, true));
     for (const s of ck.signs || []) det.add(s);
-    const setL = (l) => { e.set(0, l.ry, 0); q.setFromEuler(e); p.set(l.x, 0.2, l.z); m4.compose(p, q, one); };
-    const lamps = instanced(lampG, lampMat, ck.lamps, setL);
-    const heads = instanced(headG, lampHeadMat, ck.lamps, setL, false);
-    const pools = instanced(poolG, poolMat, ck.lamps, (l) => { p.set(l.x + Math.sin(l.ry) * 1.9, 0.24, l.z + Math.cos(l.ry) * 1.9); m4.compose(p, new THREE.Quaternion(), one); }, false);
-    if (pools) { pools.renderOrder = 2; ck.pools = pools; }
-    const trees = instanced(treeG, treeMat, ck.trees, (t, k, im) => {
-      e.set(0, rng() * 6, 0); q.setFromEuler(e); p.set(t.x, 0.2, t.z); m4.compose(p, q, new THREE.Vector3(t.s, t.s * (0.9 + rng() * 0.3), t.s));
-      tc.setHSL(0.22 + rng() * 0.08, 0.5, 0.75 + rng() * 0.35); im.setColorAt(k, tc);
-    });
-    const palms = instanced(palmG, treeMat, ck.palms, (t) => { e.set(0, rng() * 6, 0); q.setFromEuler(e); p.set(t.x, 0, t.z); m4.compose(p, q, new THREE.Vector3(t.s, t.s, t.s)); });
-    for (const m of [lamps, heads, pools, trees, palms]) if (m) det.add(m);
+    // lamps, trees and palms: small cells drawn by scatter.js
+    const by = new Map(), at = (o) => { const i = Math.floor(o.x / 80), j = Math.floor(o.z / 80), k = 'c' + i + ',' + j; if (!by.has(k)) by.set(k, { x: i * 80, z: j * 80, L: { lamp: [], lampHead: [], pool: [], tree: [], palm: [] } }); return by.get(k).L; };
+    for (const l of ck.lamps) { const L = at(l), it = { x: l.x, y: 0.2, z: l.z, ry: l.ry }; L.lamp.push(it); L.lampHead.push(it); L.pool.push({ x: l.x + Math.sin(l.ry) * 1.9, y: 0.24, z: l.z + Math.cos(l.ry) * 1.9 }); }
+    for (const t of ck.trees) { tc.setHSL(0.22 + rng() * 0.08, 0.5, 0.75 + rng() * 0.35); at(t).tree.push({ x: t.x, y: 0.2, z: t.z, s: t.s, sy: 0.9 + rng() * 0.3, ry: rng() * 6, tint: [tc.r, tc.g, tc.b] }); }
+    for (const t of ck.palms) at(t).palm.push({ x: t.x, y: 0, z: t.z, s: t.s, ry: rng() * 6 });
+    for (const [k, c] of by) addCell(k + ':' + ck.a + ',' + ck.b, c.x, c.z, 80, c.L);
     scene.add(g, det);
     ck.group = g; ck.detail = det;
     // drop builders to free memory
@@ -713,9 +710,9 @@ export function updateWorld(cam, far) {
     const d = Math.hypot(ck.cx - cam.x, ck.cz - cam.z);
     ck.group.visible = d - r < far;
     ck.detail.visible = d - r < Math.min(far, 330);
-    if (ck.pools) ck.pools.visible = G.night > 0.05; // light pools only matter at night
   }
   updateTerrain(cam, far);
+  updateScatter(cam, far);
 }
 
 // Pre-rendered top-down map image used by the minimap and the full map.

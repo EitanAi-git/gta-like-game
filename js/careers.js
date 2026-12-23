@@ -8,6 +8,7 @@ import { Vehicle, TrafficAI, TYPES } from './vehicle.js';
 import { spawnPed, randomSidewalkSpot } from './peds.js';
 import { WEAPONS } from './combat.js';
 import { GANGS, gangAtBlock, randomLaneSpot, blockRect, N } from './world.js';
+import { CRIME_TYPES } from './crime.js';
 import { fmtMoney, pick, rand, randInt } from './util.js';
 
 export const CAR_PRICES = { compact: 9000, sedan: 16000, van: 14000, taxi: 12000, pickup: 22000, muscle: 38000, sports: 95000, super: 220000 };
@@ -81,7 +82,7 @@ export class Careers {
   joinPolice() {
     const C = G.career;
     C.faction = 'police'; C.xp = 0; C.strikes = 0; C.arrests = 0;
-    G.hud.bigMessage('WELCOME TO THE FORCE', 'Go on duty to receive callouts. Taser (5) and pepper spray (4) are standard issue.', '#4f8cff', 4.5, true);
+    G.hud.bigMessage('WELCOME TO THE FORCE', 'Go on duty to receive callouts and stop crimes you see. Taser (5) and pepper spray (4) are standard issue.', '#4f8cff', 4.5, true);
     this.setDuty(true);
   }
   setDuty(on) {
@@ -244,12 +245,12 @@ export class Careers {
     // arrest / rob subdued people
     if (!P.vehicle && !G.prompt) {
       let best = null, bd = 2.2;
-      for (const p of G.peds) { if (!p.subdued) continue; const d = p.pos.distanceTo(P.pos); if (d < bd) { bd = d; best = p; } }
+      for (const p of G.peds) { if (!p.subdued) continue; const d = p.pos.distanceTo(P.pos) - (p.offender && C.onDuty ? 3 : 0); if (d < Math.min(bd, p.offender && C.onDuty ? -0.8 : 2.2)) { bd = d; best = p; } }
       if (best) {
         const cop = C.faction === 'police' && C.onDuty;
-        if (cop && (best.kind === 'crim' || best.kind === 'gang' || best.aggro)) {
-          G.prompt = 'Press E to arrest';
-          if (keyPressed('KeyE')) this.arrest(best);
+        if (cop && !best.isCop) {
+          const guilty = best.kind === 'crim' || best.kind === 'gang' || best.aggro || !!best.offender;
+          if (G.crimes.holdCuff(best, dt, guilty)) guilty ? this.arrest(best) : this.wrongArrest(best);
         } else if (!cop && (best.kind === 'civ' || best.kind === 'crim') && best.money > 0) {
           G.prompt = 'Press E to rob';
           if (keyPressed('KeyE')) { P.addMoney(best.money); G.hud.notify(`Robbed ${fmtMoney(best.money)}`, '#7dff8a'); best.money = 0; G.audio && G.audio.cash(); G.wanted.crime('mug', best.pos, best); }
@@ -296,10 +297,17 @@ export class Careers {
     G.wanted.crime('mug', best.pos, best);
   }
   arrest(p) {
-    p.arrested = true; p.remove();
-    const pay = Math.round(150 * this.mult);
-    G.player.addMoney(pay); G.career.arrests++; this.addXP(1);
-    G.hud.notify(`Suspect arrested +${fmtMoney(pay)}`, '#7fb0ff'); G.audio && G.audio.cuffs();
+    const T = p.offender && CRIME_TYPES[p.offender.type], pay = Math.round((T ? T.pay : 150) * this.mult);
+    p.arrestPay = pay; G.crimes.lead(p);
+    G.player.addMoney(pay); G.career.arrests++; this.addXP(T ? T.xp : 1);
+    G.hud.notify(`${T ? T.name + ' suspect' : 'Suspect'} arrested +${fmtMoney(pay)}`, '#7fb0ff'); G.audio && G.audio.cuffs();
+    if (!this.toldEscort) { this.toldEscort = true; G.hud.notify('Walk them to a police car for a bonus, or leave them for pickup', '#cfe0ff'); }
+  }
+  // cuffing someone who did nothing: they are let go and it goes on your record
+  wrongArrest(p) {
+    const C = G.career; C.strikes = (C.strikes || 0) + 1; p.char.pose(null); p.state = 'idle'; p.flee(G.player.pos);
+    G.audio && G.audio.cuffs();
+    if (C.strikes >= 3) this.fire('Too many misconduct warnings'); else G.hud.notify(`They did nothing wrong! Misconduct warning ${C.strikes}/3`, '#ff8080');
   }
   serialize() { return { career: { ...G.career, onDuty: false }, civLook: this.civLook, ownedCars: this.owned, props: this.props }; }
 }

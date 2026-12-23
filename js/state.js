@@ -16,6 +16,9 @@ export const DIFFICULTY = {
 // `cop` = how strong police are when they are after the player (police allies are not affected).
 export function diff() { return DIFFICULTY[G.settings.difficulty] || DIFFICULTY.medium; }
 
+let lastId = 0;
+export const newId = () => ++lastId; // stable ids for people and vehicles
+
 export const G = {
   time: 0,            // seconds since start (unpaused)
   tod: 10.5,          // time of day in hours

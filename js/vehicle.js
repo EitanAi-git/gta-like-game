@@ -1,6 +1,6 @@
 // Vehicles: procedural models, arcade physics, collisions, damage and traffic AI.
 import * as THREE from 'three';
-import { G } from './state.js';
+import { G, newId } from './state.js';
 import { clamp, wrapAngle, rand, pick, damp } from './util.js';
 import { collideCircle, groundHeight, neighbors, roadC, LANE, randomLaneSpot, SEA, LAND } from './world.js';
 import { explosion, crime } from './combat.js';
@@ -162,6 +162,7 @@ export class Vehicle {
     this.h = h; this.vx = 0; this.vz = 0; this.av = 0;
     this.speed = 0; this.slip = 0; this.steerVis = 0;
     this.health = this.T.hp; this.dead = false; this.burning = false; this.burnT = 0; this.smokeT = 0;
+    this.id = newId();
     this.ctrl = { throttle: 0, steer: 0, handbrake: false };
     this.driver = null; this.ai = null; this.siren = false; this.parked = false; this.mission = false; this.speedK = 1;
     this.pitch = 0; this.roll = 0; this.lastVF = 0; this.deadT = 0; this.removed = false;
@@ -284,7 +285,7 @@ export class Vehicle {
   updateVisual(dt) {
     const m = this.m;
     const camD = G.camera.position.distanceTo(this.pos);
-    this.root.visible = camD < 300;
+    this.root.visible = !this.hidden && camD < 300;
     if (!this.root.visible) return;
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.h;
