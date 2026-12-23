@@ -1,7 +1,7 @@
 // Pedestrians, cops, gangs, criminals and other NPCs: walking, hanging out, fleeing,
 // fighting each other or the player, ragdolls, pepper-spray/taser stuns and surrender.
 import * as THREE from 'three';
-import { G } from './state.js';
+import { G, diff } from './state.js';
 import { Character, randomLook } from './character.js';
 import { clamp, rand, randInt, pick, dampAngle, damp } from './util.js';
 import { blockRect, collideCircle, groundHeight, N, HALF, CELL, lineOfSight, GANGS, gangAtBlock, blockIndex } from './world.js';
@@ -49,6 +49,9 @@ export class Ped {
     this.home = this.pos.clone();
     this.h = opts.h ?? rand(-3, 3);
     this.health = opts.health ?? HEALTH[kind];
+    // difficulty makes police tougher or weaker, but not when they are on your side
+    this.copK = 1;
+    if (this.isCop && !(G.career && G.career.faction === 'police' && G.career.onDuty)) { this.health *= diff().cop.hp; this.copK = diff().cop.speed; }
     this.weapon = opts.weapon ?? defaultWeapon(kind);
     this.acc = ACC[kind];
     this.state = 'idle'; this.stateT = 0; this.dead = false; this.removed = false;
@@ -325,7 +328,7 @@ export class Ped {
     if (vsPlayer && this.isCop && this.car && !this.car.dead && !this.car.removed && P.vehicle && d > 35 && this.pos.distanceTo(this.car.pos) < 60) { this.state = 'board'; return; }
     const arrest = vsPlayer && this.isCop && G.wanted.stars <= 1 && !P.shotCops;
     if (MELEE[this.weapon] || arrest || this.state === 'fight') {
-      if (d > 1.2) this.moveToward(tp.x, tp.z, arrest ? 4.8 : 5, dt);
+      if (d > 1.2) this.moveToward(tp.x, tp.z, (arrest ? 4.8 : 5) * this.copK, dt);
       else {
         this.speed = 0; this.h = Math.atan2(dx, dz);
         this.punchT -= dt;
@@ -344,7 +347,7 @@ export class Ped {
     }
     const los = d < 70 && lineOfSight(this.pos.x, this.pos.y + 1.6, this.pos.z, tp.x, tp.y + 1.1, tp.z);
     const ideal = this.kind === 'swat' ? 16 : 13;
-    if (!los || d > ideal + 8) this.moveToward(tp.x, tp.z, 5, dt);
+    if (!los || d > ideal + 8) this.moveToward(tp.x, tp.z, 5 * this.copK, dt);
     else { this.speed = 0; this.h = dampAngle(this.h, Math.atan2(dx, dz), 12, dt); }
     this.fireT -= dt;
     if (this.fireT <= 0 && los && d < 60) {
@@ -353,7 +356,7 @@ export class Ped {
       else this.fireT = rand(0.7, 1.3);
       const fx = Math.sin(this.h), fz = Math.cos(this.h);
       const muzzle = new THREE.Vector3(this.pos.x + fx * 0.6 - fz * 0.25, this.pos.y + 1.45, this.pos.z + fz * 0.6 + fx * 0.25);
-      if (vsPlayer) npcShoot(muzzle, this.acc, NPC_DMG[w] || 8, w);
+      if (vsPlayer) npcShoot(muzzle, this.acc, NPC_DMG[w] || 8, w, this.isCop);
       else npcShootPed(muzzle, this.target, this.acc, NPC_DMG[w] || 8, w);
     }
   }
@@ -400,7 +403,8 @@ export function updatePeds(dt) {
       if (Math.abs(p.pos.x - v.pos.x) > reach || Math.abs(p.pos.z - v.pos.z) > reach) continue;
       const l = v.toLocal(p.pos.x, p.pos.z), hw = v.T.wid / 2 + 0.3, hl = v.T.len / 2 + 0.3;
       if (Math.abs(l.lx) >= hw || Math.abs(l.lz) >= hl) continue;
-      if (sp > 4.5) {
+      // nudging a cop with a slow car is an accident, not an attack
+      if (sp > (p.isCop && v.driver === 'player' && G.wanted.stars === 0 ? 7 : 4.5)) {
         const src = v.driver === 'player' ? 'player' : 'npc';
         const fl = new THREE.Vector3(v.vx * 0.9 + (Math.random() - 0.5) * 3, 3 + sp * 0.22, v.vz * 0.9 + (Math.random() - 0.5) * 3);
         p.takeDamage(sp * sp * 0.6, src, null, { fling: fl, vehicle: true });

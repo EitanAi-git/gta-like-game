@@ -163,7 +163,7 @@ export class Vehicle {
     this.speed = 0; this.slip = 0; this.steerVis = 0;
     this.health = this.T.hp; this.dead = false; this.burning = false; this.burnT = 0; this.smokeT = 0;
     this.ctrl = { throttle: 0, steer: 0, handbrake: false };
-    this.driver = null; this.ai = null; this.siren = false; this.parked = false; this.mission = false;
+    this.driver = null; this.ai = null; this.siren = false; this.parked = false; this.mission = false; this.speedK = 1;
     this.pitch = 0; this.roll = 0; this.lastVF = 0; this.deadT = 0; this.removed = false;
     this.I = (this.T.len ** 2 + this.T.wid ** 2) / 12;
     this.updateVisual(0.016);
@@ -192,7 +192,7 @@ export class Vehicle {
     this.braking = false;
     if (thr > 0.01) {
       if (vF < -0.5) { vF = Math.min(0, vF + T.brake * thr * dt); this.braking = true; }
-      else vF += T.accel * thr * Math.max(0, 1 - Math.pow(Math.max(vF, 0) / T.maxSpeed, 2)) * dt;
+      else { const k = this.driver === 'cop' ? this.speedK : 1; vF += T.accel * k * thr * Math.max(0, 1 - Math.pow(Math.max(vF, 0) / (T.maxSpeed * k), 2)) * dt; }
     } else if (thr < -0.01) {
       if (vF > 0.5) { vF = Math.max(0, vF + T.brake * thr * dt); this.braking = true; }
       else { vF += T.accel * 0.7 * thr * dt; vF = Math.max(vF, -T.maxSpeed * 0.3); }
@@ -250,10 +250,11 @@ export class Vehicle {
       }
     }
   }
-  impact(speed, x, z, other) {
+  // by: how fast (m/s) the other car drove into this one, 0 if this car did the hitting
+  impact(speed, x, z, other, by = speed) {
     if (speed < 4) return;
     const dmg = Math.min(380, speed * speed * 1.1);
-    this.damage(dmg, other ? (other.driver === 'player' ? 'player' : 'npc') : 'crash');
+    this.damage(dmg, other ? (other.driver === 'player' && by > 0 ? 'player' : 'npc') : 'crash', by);
     if (speed > 6) {
       G.particles.sparks({ x, y: this.pos.y + 0.6, z }, Math.min(20, speed));
       G.audio && G.audio.crash(Math.min(1, speed / 25), this.pos);
@@ -261,10 +262,10 @@ export class Vehicle {
     if (this.driver === 'player') G.cam.shake = Math.min(1, G.cam.shake + speed * 0.03);
     if (this.ai && this.ai.onHit) this.ai.onHit(other);
   }
-  damage(amount, src) {
+  damage(amount, src, ram = null) {
     if (this.dead) return;
     this.health -= amount;
-    if (src === 'player' && this.isPolice && amount > 15) crime('copcar', this.pos);
+    if (src === 'player' && this.isPolice) { if (ram !== null) G.wanted.copRam(ram, this); else if (amount > 15) crime('copcar', this.pos); }
     if (this.ai && this.ai.onHit && src === 'player') this.ai.onHit('player');
     if (this.health <= 0 && !this.burning) { this.burning = true; this.burnT = 4 + Math.random() * 2; this.lastSrc = src; }
     if (amount > 600) this.explode(src);
@@ -363,8 +364,8 @@ export class TrafficAI {
     this.P = this.turning ? { x: bx + (r1.x + r2.x) * LANE, z: bz + (r1.z + r2.z) * LANE } : { x: bx + r1.x * LANE, z: bz + r1.z * LANE };
     this.segLen = (this.P.x - this.S.x) * d1.x + (this.P.z - this.S.z) * d1.z;
   }
-  onHit(other) { if (other === 'player' || (other && other.driver === 'player')) this.panic = 12; }
-  obstacle() {
+  onHit(other) { if (this.v.isPolice) return; if (other === 'player' || (other && other.driver === 'player')) this.panic = 12; }
+  obstacle(peopleOnly = false) {
     const v = this.v, fx = Math.sin(v.h), fz = Math.cos(v.h), range = 6 + Math.abs(v.speed) * 1.4;
     let best = Infinity;
     const check = (x, z, w) => {
@@ -372,7 +373,7 @@ export class TrafficAI {
       if (lz < 1 || lz > range) return;
       if (Math.abs(dx * fz - dz * fx) < w) best = Math.min(best, lz);
     };
-    for (const o of G.vehicles) if (o !== v && !o.removed) check(o.pos.x, o.pos.z, 2.3);
+    if (!peopleOnly) for (const o of G.vehicles) if (o !== v && !o.removed) check(o.pos.x, o.pos.z, 2.3);
     for (const p of G.peds) if (!p.dead && p.state !== 'ragdoll' && !p.inCar) check(p.pos.x, p.pos.z, 1.7);
     const P = G.player; if (!P.vehicle && !P.dead) check(P.pos.x, P.pos.z, 1.7);
     return best;
@@ -392,8 +393,8 @@ export class TrafficAI {
     if (this.turning && remain < 30) target = Math.min(target, 6.5 + remain * 0.2);
     if (Math.abs(diff) > 0.5) target = Math.min(target, 6);
     if (this.ignoreT > 0) this.ignoreT -= dt;
-    else {
-      const ob = this.obstacle();
+    {
+      const ob = this.obstacle(this.ignoreT > 0); // even an impatient driver doesn't run people over
       if (ob < Infinity) target = Math.min(target, Math.max(0, (ob - 5) * 0.9));
     }
     this.honkT -= dt;
@@ -425,12 +426,13 @@ function collidePair(a, b) {
     b.pos.x -= nx * pen * wb; b.pos.z -= nz * pen * wb;
     const vrel = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;
     if (vrel < 0) {
+      const aIn = Math.max(0, -(a.vx * nx + a.vz * nz)), bIn = Math.max(0, b.vx * nx + b.vz * nz); // who drove into whom
       const j = (-(1.25) * vrel) / (1 / ma + 1 / mb);
       a.vx += (nx * j) / ma; a.vz += (nz * j) / ma; b.vx -= (nx * j) / mb; b.vz -= (nz * j) / mb;
       a.av += (((nx * j) / ma) * afz * oa - ((nz * j) / ma) * afx * oa) / a.I * 0.5;
       b.av -= (((nx * j) / mb) * bfz * ob - ((nz * j) / mb) * bfx * ob) / b.I * 0.5;
       const cx = (ax + bx) / 2, cz = (az + bz) / 2;
-      a.impact(-vrel * wa * 1.4, cx, cz, b); b.impact(-vrel * wb * 1.4, cx, cz, a);
+      a.impact(-vrel * wa * 1.4, cx, cz, b, bIn > aIn ? bIn : 0); b.impact(-vrel * wb * 1.4, cx, cz, a, aIn > bIn ? aIn : 0);
     }
   }
 }

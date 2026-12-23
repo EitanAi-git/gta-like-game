@@ -60,9 +60,19 @@ export class Wanted {
     this.reports.push({ type, heat: HEAT[type] ?? 5, t: delay, total: delay, witness: w ? w.civ : null });
     if (G.time - (this.lastCallNote || -99) > 4) { this.lastCallNote = G.time; G.hud.notify(w ? 'A witness is calling the cops...' : 'The clerk is calling the cops...', '#ffb070'); }
   }
+  // The player's car hit a police car at `speed` m/s. A tap is an accident, a medium bump gets a
+  // warning (a second one soon after doesn't), and a hard ram is a crime straight away.
+  copRam(speed, v) {
+    if (speed < 6 || G.time - (this.ramAt ?? -9) < 0.7) return; // several contact points = one crash
+    this.ramAt = G.time;
+    if (v.driver !== 'cop' && !this.witnessed(v.pos)) return; // empty parked car, nobody saw it
+    if (this.stars > 0 || speed >= 11 || G.time - (this.ramWarn ?? -99) < 15) { this.ramWarn = -99; this.crime('copcar', v.pos); return; }
+    this.ramWarn = G.time;
+    if (!(G.career && G.career.faction === 'police' && G.career.onDuty)) G.hud.notify('Police: "Watch where you\'re driving!"', '#ffb070');
+  }
   apply(type, heat = HEAT[type] ?? 5) {
     if (type === 'hitCop' || type === 'killCop' || type === 'copcarDestroyed') G.player.shotCops = true;
-    this.heat += heat;
+    this.heat += heat * diff().cop.heat;
     if (this.stars === 0) { this.lastSeen.copy(G.player.worldPos()); this.seen = true; this.unseenT = 0; }
     this.recompute();
   }
@@ -131,11 +141,12 @@ export class Wanted {
     }
     this.spawnT -= dt;
     if (this.spawnT <= 0 && cars < wantCars && foot < wantFoot + 3) {
-      this.spawnT = Math.max(1.5, 4.5 - this.stars * 0.6);
+      this.spawnT = Math.max(1.5, 4.5 - this.stars * 0.6) * diff().cop.dispatch;
       spawnCopCar(this.stars >= 4 && Math.random() < 0.45 ? 'swat' : 'police', pp);
     }
-    if (this.stars >= 4 && (!G.heli || G.heli.removed)) G.heli = new Heli(pp);
-    if (G.heli) G.heli.leave = false;
+    const heliOn = this.stars >= diff().cop.heliStars;
+    if (heliOn && (!G.heli || G.heli.removed)) G.heli = new Heli(pp);
+    if (G.heli) G.heli.leave = this.stars < Math.min(4, diff().cop.heliStars);
     updateHeli(dt);
     // re-board: deployed cop cars whose crew came back drive again
     for (const v of G.vehicles) {
@@ -151,11 +162,12 @@ export class Wanted {
       if (Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z) < (onFoot ? 1.9 : P.vehicle.T.wid / 2 + 1.6)) { near = true; break; }
     }
     if (near && slow) this.bustT += dt * (P.stunT > 0 ? 2 : 1); else this.bustT = Math.max(0, this.bustT - dt * 2);
-    if (this.bustT > (onFoot ? 1.5 : 2.5)) { this.bustT = 0; G.onBusted && G.onBusted(); }
+    if (this.bustT > (onFoot ? 1.5 : 2.5) * diff().cop.bust) { this.bustT = 0; G.onBusted && G.onBusted(); }
   }
 }
 
 function toTraffic(v) {
+  v.speedK = 1;
   const n = nearestNode(v.pos.x, v.pos.z), nb = neighbors(n);
   const fx = Math.sin(v.h), fz = Math.cos(v.h);
   let best = nb[0], bd = -2;
@@ -228,16 +240,40 @@ export class PoliceAI {
       while (this.path.length) { const n = nodePos(this.path[0]); if (Math.hypot(n.x - v.pos.x, n.z - v.pos.z) < 9) this.path.shift(); else break; }
       if (this.path.length) { const n = nodePos(this.path[0]); ax = n.x; az = n.z; } else { ax = tgt.x; az = tgt.z; }
     }
-    const diff = wrapAngle(Math.atan2(ax - v.pos.x, az - v.pos.z) - v.h);
-    if (this.reverseT > 0) {
-      this.reverseT -= dt; v.ctrl.throttle = -1; v.ctrl.steer = -Math.sign(diff); v.ctrl.handbrake = false; return;
+    v.speedK = diff().cop.speed;
+    const fx = Math.sin(v.h), fz = Math.cos(v.h), onFoot = !P.vehicle, near = !!W.seen && onFoot && d < 60;
+    if (near) { // pull up beside someone on foot instead of driving at them
+      if (!this.side) this.side = (dx * fz - dz * fx) > 0 ? -1 : 1;
+      const l = d || 1, o = this.side * 4.5;
+      ax = tgt.x + (dz / l) * o; az = tgt.z - (dx / l) * o;
+    } else this.side = 0;
+    let turn = wrapAngle(Math.atan2(ax - v.pos.x, az - v.pos.z) - v.h);
+    // never plough through people: brake for anyone in the way, and swerve around the player
+    const stop = 5 + (v.speed * v.speed) / 26 + v.speed * 0.25;
+    let block = Infinity;
+    const look = (p, w, isP) => {
+      const px = p.x - v.pos.x, pz = p.z - v.pos.z, lz = px * fx + pz * fz, lx = px * fz - pz * fx;
+      if (lz < 0 || lz > stop + 3 || Math.abs(lx) > w) return;
+      if (lz < block) block = lz;
+      if (isP && v.speed > 5) turn = lx > 0 ? -0.5 : 0.5;
+    };
+    if (v.speed > 1) {
+      if (onFoot && !P.dead) look({ x: P.pos.x + P.vx * 0.5, z: P.pos.z + P.vz * 0.5 }, 2.4, true);
+      for (const p of G.peds) if (!p.dead && !p.removed && p.state !== 'ragdoll') look(p.pos, 1.5, false);
     }
-    v.ctrl.steer = clamp(diff * 2.2, -1, 1);
+    if (this.reverseT > 0) {
+      this.reverseT -= dt;
+      const l = v.toLocal(P.pos.x, P.pos.z), behind = onFoot && l.lz < 0 && l.lz > -9 && Math.abs(l.lx) < 2;
+      v.ctrl.throttle = behind ? 0 : -1; v.ctrl.steer = -Math.sign(turn); v.ctrl.handbrake = false; return;
+    }
+    v.ctrl.steer = clamp(turn * 2.2, -1, 1);
     let thr = 1;
-    if (Math.abs(diff) > 0.6 && v.speed > 16) thr = -0.6;
-    else if (Math.abs(diff) > 1.4) thr = 0.5;
-    v.ctrl.handbrake = Math.abs(diff) > 0.9 && v.speed > 12;
-    const onFoot = !P.vehicle;
+    if (Math.abs(turn) > 0.6 && v.speed > 16) thr = -0.6;
+    else if (Math.abs(turn) > 1.4) thr = 0.5;
+    v.ctrl.handbrake = Math.abs(turn) > 0.9 && v.speed > 12;
+    // slow down in time to stop next to the player
+    if (near && v.speed > Math.sqrt(2 * 9 * Math.max(0, d - 11)) + 1) thr = -1;
+    if (block < stop) thr = v.speed > 1 ? -1 : 0;
     if (W.seen && d < (onFoot ? 16 : 9) && (onFoot || P.vehicle.absSpeed < 2)) {
       thr = v.speed > 1 ? -1 : 0; v.ctrl.handbrake = false;
       this.deployT += dt;
@@ -304,12 +340,12 @@ export class Heli {
       this.pos.addScaledVector(this.vel, dt);
       this.h = dampAngle(this.h, Math.atan2(tgt.x - this.pos.x, tgt.z - this.pos.z), 2, dt);
       this.fireT -= dt;
-      if (!this.leave && W.seen && W.stars >= 4 && this.fireT <= 0) {
+      if (!this.leave && W.seen && this.fireT <= 0) {
         this.fireT = 0.14;
         if (Math.random() < 0.08) this.fireT = 1.6;
         const pp = P.worldPos();
         if (this.pos.distanceTo(pp) < 90 && lineOfSight(this.pos.x, this.pos.y - 1.6, this.pos.z, pp.x, pp.y + 1, pp.z))
-          npcShoot(new THREE.Vector3(this.pos.x, this.pos.y - 1.6, this.pos.z), 0.25, 6, 'smg');
+          npcShoot(new THREE.Vector3(this.pos.x, this.pos.y - 1.6, this.pos.z), 0.25, 6, 'smg', true);
       }
     }
     this.g.position.copy(this.pos); this.g.rotation.set(-this.vel.z * 0.0 + 0.08, this.h, 0);
