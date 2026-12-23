@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { G, diff, newId } from './state.js';
 import { Character, randomLook } from './character.js';
 import { clamp, rand, randInt, pick, dampAngle, damp } from './util.js';
+import { floorHeight, buildingAt, waypoint } from './interiors.js';
 import { blockRect, collideCircle, groundHeight, N, HALF, CELL, lineOfSight, GANGS, gangAtBlock, blockIndex } from './world.js';
 import { crime, npcShoot, npcShootPed } from './combat.js';
 import { spawnPickup } from './pickups.js';
@@ -37,6 +38,7 @@ function cornerPos(i, j, k) {
 }
 const CROSS = { 0: [[-1, 0, 1], [0, -1, 3]], 1: [[1, 0, 0], [0, -1, 2]], 2: [[1, 0, 3], [0, 1, 1]], 3: [[-1, 0, 2], [0, 1, 0]] };
 
+const SEEKING = new Set(['combat', 'fight', 'scripted', 'cuffed', 'board']); // states that follow someone into a building
 export class Ped {
   constructor(kind, x, z, opts = {}) {
     this.kind = kind; this.id = newId();
@@ -153,21 +155,27 @@ export class Ped {
     if (this.dead) return;
     this.dead = true; this.state = 'dead'; this.deadT = 0; this.health = 0;
     this.char.setDead(true);
-    if (this.money > 0 && Math.random() < 0.7) spawnPickup('cash', this.pos.x + 0.5, this.pos.z, this.money, { ttl: 40 });
+    if (this.money > 0 && Math.random() < 0.7) spawnPickup('cash', this.pos.x + 0.5, this.pos.z, this.money, { ttl: 40, y: this.pos.y });
     if ((this.isCop || this.kind === 'guard' || this.kind === 'gang' || this.kind === 'crim') && this.weapon !== 'fists' && Math.random() < 0.5) {
       const w = this.weapon === 'smg' ? 'smg' : this.weapon === 'bat' ? 'bat' : this.weapon === 'knife' ? 'knife' : 'pistol';
-      spawnPickup('ammo', this.pos.x - 0.5, this.pos.z, w === 'smg' ? 30 : 12, { ttl: 40, weapon: w });
+      spawnPickup('ammo', this.pos.x - 0.5, this.pos.z, w === 'smg' ? 30 : 12, { ttl: 40, weapon: w, y: this.pos.y });
     }
   }
-  moveToward(tx, tz, speed, dt) {
-    const dx = tx - this.pos.x, dz = tz - this.pos.z, d = Math.hypot(dx, dz);
-    if (d < 0.05) { this.speed = 0; return d; }
+  // ty: height of the goal, so people use stairs. Returns the straight distance to the goal.
+  moveToward(tx, tz, speed, dt, ty = this.pos.y) {
+    let dx = tx - this.pos.x, dz = tz - this.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.05) { this.speed = 0; return dist; }
+    if (buildingAt(this.pos.x, this.pos.z) || (SEEKING.has(this.state) && buildingAt(tx, tz))) { // through doors
+      const w = waypoint(this.pos, this.pos.y, { x: tx, z: tz }, ty); dx = w.x - this.pos.x; dz = w.z - this.pos.z;
+    }
+    const d = Math.hypot(dx, dz) || 0.01;
     let mx = dx / d, mz = dz / d;
     if (this.sideT > 0) { this.sideT -= dt; const sx = -mz * this.side, sz = mx * this.side; mx = mx * 0.3 + sx; mz = mz * 0.3 + sz; const l = Math.hypot(mx, mz); mx /= l; mz /= l; }
     this.pos.x += mx * speed * dt; this.pos.z += mz * speed * dt;
     this.h = dampAngle(this.h, Math.atan2(mx, mz), 10, dt);
     this.speed = speed;
-    return d;
+    return dist;
   }
   hostileToPlayer() {
     const C = G.career, P = G.player;
@@ -250,7 +258,7 @@ export class Ped {
         this.vel.y -= 20 * dt;
         this.pos.addScaledVector(this.vel, dt);
         this.char.body.rotation.x += this.spin * dt;
-        const gy = groundHeight(this.pos.x, this.pos.z);
+        const gy = floorHeight(this.pos.x, this.pos.z, this.pos.y);
         if (this.pos.y <= gy && this.vel.y < 0) {
           this.pos.y = gy;
           if (this.vel.length() > 4) { this.vel.y = -this.vel.y * 0.25; this.vel.x *= 0.5; this.vel.z *= 0.5; }
@@ -275,7 +283,7 @@ export class Ped {
         const o = this.escortBy, pl = G.crimes && G.crimes.escort === this;
         const to = pl ? G.player.pos : o && !o.dead && !o.removed ? o.pos : null;
         this.speed = 0;
-        if (to && Math.hypot(to.x - this.pos.x, to.z - this.pos.z) > 1.5) this.moveToward(to.x, to.z, Math.hypot(to.x - this.pos.x, to.z - this.pos.z) > 4 ? 5.5 : 2.4, dt);
+        if (to && Math.hypot(to.x - this.pos.x, to.z - this.pos.z) > 1.5) this.moveToward(to.x, to.z, Math.hypot(to.x - this.pos.x, to.z - this.pos.z) > 4 ? 5.5 : 2.4, dt, to.y);
         if (o && o.removed) this.remove();
         if (!to && (this.leaveT = (this.leaveT ?? 20) - dt) <= 0 && (this.leaveT < -40 || !inView(this.pos.x, this.pos.z, pp, 60))) this.remove();
         break;
@@ -301,7 +309,7 @@ export class Ped {
     const still = this.state === 'ragdoll' || this.state === 'dead' || this.state === 'getup' || (this.state === 'stunned' && this.stunKind === 'taser');
     if (!still) {
       collideCircle(this.pos, 0.32, this.pos.y);
-      this.pos.y = damp(this.pos.y, groundHeight(this.pos.x, this.pos.z), 20, dt);
+      this.pos.y = damp(this.pos.y, floorHeight(this.pos.x, this.pos.z, this.pos.y), 20, dt);
       if (this.speed > 1) {
         this.stuckT += dt;
         if (this.stuckT > 0.8) {
@@ -312,7 +320,7 @@ export class Ped {
     }
     const r = this.char.root;
     r.position.copy(this.pos); r.rotation.y = this.h;
-    r.visible = !this.hidden && G.camera.position.distanceTo(this.pos) < 140;
+    r.visible = !this.hidden && !this.indoorsHidden && G.camera.position.distanceTo(this.pos) < 140;
     if (!r.visible) return;
     if (!still && this.state !== 'stunned' && this.state !== 'handsup') {
       const aiming = this.state === 'combat' && !MELEE[this.weapon] && this.speed < 0.5;
@@ -346,7 +354,7 @@ export class Ped {
     if (vsPlayer && this.isCop && this.car && !this.car.dead && !this.car.removed && P.vehicle && d > 35 && this.pos.distanceTo(this.car.pos) < 60) { this.state = 'board'; return; }
     const arrest = vsPlayer && this.isCop && G.wanted.stars <= 1 && !P.shotCops;
     if (MELEE[this.weapon] || arrest || this.state === 'fight') {
-      if (d > 1.2) this.moveToward(tp.x, tp.z, (arrest ? 4.8 : 5) * this.copK, dt);
+      if (d > 1.2) this.moveToward(tp.x, tp.z, (arrest ? 4.8 : 5) * this.copK, dt, tp.y);
       else {
         this.speed = 0; this.h = Math.atan2(dx, dz);
         this.punchT -= dt;
@@ -365,7 +373,7 @@ export class Ped {
     }
     const los = d < 70 && lineOfSight(this.pos.x, this.pos.y + 1.6, this.pos.z, tp.x, tp.y + 1.1, tp.z);
     const ideal = this.kind === 'swat' ? 16 : 13;
-    if (!los || d > ideal + 8) this.moveToward(tp.x, tp.z, this.isCop && !vsPlayer ? 8 : 5 * this.copK, dt); // officers sprint after criminals
+    if (!los || d > ideal + 8) this.moveToward(tp.x, tp.z, this.isCop && !vsPlayer ? 8 : 5 * this.copK, dt, tp.y); // officers sprint after criminals
     else { this.speed = 0; this.h = dampAngle(this.h, Math.atan2(dx, dz), 12, dt); }
     this.fireT -= dt;
     if (this.fireT <= 0 && los && d < 60) {

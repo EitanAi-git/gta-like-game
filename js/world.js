@@ -8,6 +8,7 @@ import { mergeColored } from './geom.js';
 
 import { N, CELL, ROAD, BLOCK, SW, HALF, LANE, LAND, roadC, inCity, terrainHeight, SEA, neighbors, nearestNode, findPath, randomLaneSpot } from './land.js';
 import { buildCountry, groundAt, updateTerrain } from './terrain.js';
+import { addBuilding, shellWalls, SHOPS } from './interiors.js';
 export { inCity, N, CELL, ROAD, BLOCK, SW, HALF, LANE, LAND, roadC, neighbors, nearestNode, findPath, randomLaneSpot, SEA };
 export const CH = 4; // blocks per render chunk
 const NC = Math.ceil(N / CH);
@@ -64,6 +65,12 @@ export function addCollider(x0, z0, x1, z1, y1, y0 = 0) {
     }
   return c;
 }
+export function removeCollider(c) {
+  const k = colliders.lastIndexOf(c); if (k >= 0) colliders.splice(k, 1);
+  for (let i = Math.floor(c.x0 / GRID); i <= Math.floor(c.x1 / GRID); i++) for (let j = Math.floor(c.z0 / GRID); j <= Math.floor(c.z1 / GRID); j++) {
+    const l = grid.get(gk(i, j)), n = l ? l.indexOf(c) : -1; if (n >= 0) l.splice(n, 1);
+  }
+}
 const qout = [];
 export function queryColliders(x, z, r) {
   qstamp++; qout.length = 0;
@@ -76,10 +83,10 @@ export function queryColliders(x, z, r) {
   return qout;
 }
 // Push a circle out of buildings. Mutates pos {x,z}. Returns last contact normal or null.
-export function collideCircle(pos, r, y = 0) {
+export function collideCircle(pos, r, y = 0, car = false) {
   let hit = null;
   for (const c of queryColliders(pos.x, pos.z, r)) {
-    if (y > c.y1 - 0.05 || y + 1.8 < c.y0) continue;
+    if (y > c.y1 - 0.05 || y + 1.8 < c.y0 || (c.cars && !car)) continue;
     const cx = clamp(pos.x, c.x0, c.x1), cz = clamp(pos.z, c.z0, c.z1);
     const dx = pos.x - cx, dz = pos.z - cz, d2 = dx * dx + dz * dz;
     if (d2 >= r * r) continue;
@@ -103,7 +110,7 @@ export function collideCircle(pos, r, y = 0) {
 import { initScatter, scatterType, addCell, updateScatter } from './scatter.js';
 export const extraCollide = { fn: null }; // tree trunks & boulders in the countryside
 // Nearest building hit along a 3D ray (walks the collider grid with a 2D DDA); returns distance or maxT.
-export function rayBuildings(o, d, maxT) {
+export function rayBuildings(o, d, maxT, cam = false) {
   let best = maxT;
   qstamp++;
   const ix = 1 / (d.x || 1e-9), iy = 1 / (d.y || 1e-9), iz = 1 / (d.z || 1e-9);
@@ -117,6 +124,7 @@ export function rayBuildings(o, d, maxT) {
     const l = grid.get(gk(ci, cj));
     if (l) for (const c of l) {
       if (c.q === qstamp) continue; c.q = qstamp;
+      if (c.cars || (cam && c.furn)) continue;
       let t1 = (c.x0 - o.x) * ix, t2 = (c.x1 - o.x) * ix;
       let tmin = Math.min(t1, t2), tmax = Math.max(t1, t2);
       t1 = (c.y0 - o.y) * iy; t2 = (c.y1 - o.y) * iy;
@@ -174,6 +182,7 @@ export class MB {
       [x0 / s, -z1 / s, x1 / s, -z1 / s, x1 / s, -z0 / s, x0 / s, -z0 / s], col);
   }
   box(x0, y0, z0, x1, y1, z1, col, s = 4) { this.walls(x0, y0, z0, x1, y1, z1, col, s, s); this.top(x0, z0, x1, z1, y1, col, s); }
+  finish(mat) { this.built = this.mesh(mat); this.p = this.n = this.uv = this.c = null; return this.built; } // keeps only the mesh (doors change it later)
   mesh(mat, cast = true, recv = true) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
@@ -312,8 +321,8 @@ export function buildWorld(scene) {
     m.position.set(x, y, z); m.rotation.y = rotY;
     chunkAt(x, z).signs = (chunkAt(x, z).signs || []); chunkAt(x, z).signs.push(m);
   };
-  const building = (ck, style, x0, z0, x1, z1, base, height, tint, uo, vo, ledges = false) => {
-    ck.facade[style].walls(x0, base, z0, x1, base + height, z1, tint, 32, 24, uo, vo);
+  const building = (ck, style, x0, z0, x1, z1, base, height, tint, uo, vo, ledges = false, shell = null) => {
+    if (shell) shellWalls(ck.facade[style], shell, tint, 32, 24, uo, vo); else ck.facade[style].walls(x0, base, z0, x1, base + height, z1, tint, 32, 24, uo, vo);
     ck.roof.top(x0, z0, x1, z1, base + height, col(0x8a8884, 0.8 + rng() * 0.3), 6);
     const ph = base + height, pc = tint.clone().multiplyScalar(0.72), t = 0.35, pm = ck.prop;
     pm.box(x0, ph, z0, x1, ph + 0.7, z0 + t, pc); pm.box(x0, ph, z1 - t, x1, ph + 0.7, z1, pc);
@@ -334,7 +343,7 @@ export function buildWorld(scene) {
   const house = (ck, x0, z0, x1, z1, floors, ridgeX, front) => {
     const base = 0.21, top = base + floors * 3;
     const tint = new THREE.Color().setHSL([0.08, 0.12, 0.55, 0.33, 0, 0.6][Math.floor(rng() * 6)], 0.25 + rng() * 0.2, 0.78 + rng() * 0.12);
-    ck.facade.house.walls(x0, base, z0, x1, top, z1, tint, 32, 24, Math.floor(rng() * 8) / 8, 0);
+    const uo = Math.floor(rng() * 8) / 8;
     const rc = col([0x5a3a2a, 0x3a3d42, 0x7a2e22, 0x2e3a4a, 0x4a4a4a][Math.floor(rng() * 5)]);
     const oh = 0.45, rh = 2.2 + rng() * 0.8, R = ck.roof, gc = tint.clone().multiplyScalar(0.95);
     if (ridgeX) {
@@ -351,12 +360,10 @@ export function buildWorld(scene) {
     // chimney + door
     const cxp = x0 + (x1 - x0) * (0.2 + rng() * 0.6), czp = z0 + (z1 - z0) * (0.2 + rng() * 0.6);
     ck.prop.box(cxp - 0.4, top, czp - 0.4, cxp + 0.4, top + rh + 0.8, czp + 0.4, col(0x8a4a3a));
-    const dc = col([0x6b3a1e, 0x1e3a6b, 0x7a1e1e, 0x2a4a2a][Math.floor(rng() * 4)]), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-    if (front === 's') ck.prop.box(mx - 0.6, base, z1, mx + 0.6, base + 2.2, z1 + 0.08, dc);
-    if (front === 'n') ck.prop.box(mx - 0.6, base, z0 - 0.08, mx + 0.6, base + 2.2, z0, dc);
-    if (front === 'e') ck.prop.box(x1, base, mz - 0.6, x1 + 0.08, base + 2.2, mz + 0.6, dc);
-    if (front === 'w') ck.prop.box(x0 - 0.08, base, mz - 0.6, x0, base + 2.2, mz + 0.6, dc);
-    addCollider(x0, z0, x1, z1, top + rh);
+    const door = [0x6b3a1e, 0x1e3a6b, 0x7a1e1e, 0x2a4a2a][Math.floor(rng() * 4)];
+    const b = addBuilding({ x0, z0, x1, z1, base, top, roof: rh, front, kind: 'house', levels: floors, door, prop: ck.prop });
+    shellWalls(ck.facade.house, b, tint, 32, 24, uo, 0);
+    return b;
   };
   const tree = (ck, x, z, s = 1, collide = true) => { ck.trees.push({ x, z, s }); if (collide) addCollider(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 5); };
   const furniture = (ck, br) => { // benches, bins, hydrants on the sidewalk
@@ -393,7 +400,7 @@ export function buildWorld(scene) {
         for (const L of lots) {
           if (rng() < 0.08) continue;
           const along = L.f === 's' || L.f === 'n';
-          const w = 9 + rng() * 3, d = 8 + rng() * 2, setback = 5;
+          const w = 11.6 + rng() * 1.4, d = 9.6 + rng() * 1.4, setback = 5;
           let x0, x1, z0, z1, dx, dz, ph;
           if (along) {
             const cx = (L.x0 + L.x1) / 2 - 2; x0 = cx - w / 2; x1 = cx + w / 2;
@@ -483,20 +490,28 @@ export function buildWorld(scene) {
     const S = SPEC[spec.type] || {};
     const cx = br.cx, front = iz1 - (S.setback || 6);
     const marker = (x, z) => ({ x, y: 0.2, z });
-    const sb = (w, d, h, style, tint) => {
+    const sb = (w, d, h, style, tint, shell = null) => {
       const x0 = cx - w / 2, x1 = cx + w / 2, z0 = front - d, z1 = front;
-      building(ck, style, x0, z0, x1, z1, 0.2, h, tint, 0, 0, true);
-      addCollider(x0, z0, x1, z1, 0.2 + h);
-      return { x0, x1, z0, z1, h };
+      const b = shell && addBuilding({ x0, z0, x1, z1, base: 0.2, top: 0.2 + h, roof: 0.7, front: 's', lh: 3.6, doorW: 2.2, doorH: 2.5, door: 0x2a3a48, prop: ck.prop, ...shell });
+      building(ck, style, x0, z0, x1, z1, 0.2, h, tint, 0, 0, true, b);
+      if (!b) addCollider(x0, z0, x1, z1, 0.2 + h);
+      return b;
     };
     const door = (w, h) => ck.prop.box(cx - w / 2, 0.2, front, cx + w / 2, 0.2 + h, front + 0.15, col(0x1c1f24));
+    const frame = (b) => { // door frame around a real doorway
+      const c = col(0x1c1f24), h = b.doorW / 2, y = 0.2 + b.doorH;
+      ck.prop.box(cx - h - 0.15, 0.2, front, cx - h, y + 0.15, front + 0.12, c); ck.prop.box(cx + h, 0.2, front, cx + h + 0.15, y + 0.15, front + 0.12, c); ck.prop.box(cx - h, y, front, cx + h, y + 0.15, front + 0.12, c);
+    };
     const standard = () => {
-      sb(S.w, S.d, S.h, S.style, col(S.tint || 0xffffff));
-      door(S.bigDoor ? 8 : 3, S.bigDoor ? 5 : 3);
+      const open = SHOPS[spec.type] ? { kind: spec.type } : spec.type === 'safehouse' ? { kind: 'den', lh: 3.4, door: 0x4a2a18, doorW: 1.5 } : null;
+      const b = sb(S.w, S.d, S.h, S.style, col(S.tint || 0xffffff), open);
+      if (b) frame(b); else door(S.bigDoor ? 8 : 3, S.bigDoor ? 5 : 3);
       if (S.windows) { ck.prop.box(cx - S.w / 2 + 2, 0.2, front, cx - 2.5, 2.6, front + 0.12, col(0x9fc6e0)); ck.prop.box(cx + 2.5, 0.2, front, cx + S.w / 2 - 2, 2.6, front + 0.12, col(0x9fc6e0)); }
       const txt = spec.name || S.sign;
       if (txt) addSign(txt, cx, S.h - 1.4, front + (S.bigDoor ? 0.2 : 0.08), Math.min(S.w - 2, 4 + txt.length * 0.75), 1.8, S.bg, S.fg, S.acc);
+      return b;
     };
+    const shopAt = () => { const b = standard(); return { ...marker(cx, front + 2), counter: b.counter }; }; // outside spot for GPS, counter for shopping
     switch (spec.type) {
       case 'bank': {
         sb(40, 26, 21, 'office', col(0xfff1d8));
@@ -523,24 +538,24 @@ export function buildWorld(scene) {
         break;
       }
       case 'hospital': standard(); poi.hospitals.push({ pos: marker(cx, front + 2), spawn: marker(cx, br.z1 - 2) }); break;
-      case 'gunshop': standard(); poi.gunshops.push(marker(cx, front + 2)); parkingSpots.push({ x: cx + 16, z: front - 4, h: 0 }); break;
-      case 'hardware': standard(); poi.hardware.push(marker(cx, front + 2)); break;
-      case 'store': standard(); poi.stores.push({ pos: marker(cx, front + 2), block: br }); parkingSpots.push({ x: cx - 17, z: front - 3, h: 0 }); break;
-      case 'burger': standard(); poi.burgers.push(marker(cx, front + 2)); parkingSpots.push({ x: cx + 17, z: front - 3, h: 0 }); break;
-      case 'clothing': standard(); poi.clothing.push(marker(cx, front + 2)); break;
+      case 'gunshop': poi.gunshops.push(shopAt()); parkingSpots.push({ x: cx + 16, z: front - 4, h: 0 }); break;
+      case 'hardware': poi.hardware.push(shopAt()); break;
+      case 'store': { const p = shopAt(); poi.stores.push({ pos: p, counter: p.counter, block: br }); } parkingSpots.push({ x: cx - 17, z: front - 3, h: 0 }); break;
+      case 'burger': poi.burgers.push(shopAt()); parkingSpots.push({ x: cx + 17, z: front - 3, h: 0 }); break;
+      case 'clothing': poi.clothing.push(shopAt()); break;
       case 'spray': standard(); poi.sprays.push(marker(cx, front + 4)); break;
       case 'garage': standard(); poi.garage = marker(cx, front + 5); break;
       case 'safehouse': standard(); poi.safehouse = marker(cx, front + 2.5);
         poi.properties.push({ name: 'The Den', price: 0, pos: marker(cx + 6, front + 2.5), garage: { x: cx - 8, z: front + 4, h: Math.PI / 2 }, starter: true });
         break;
       case 'dealer': {
-        standard();
+        const at = shopAt();
         // showroom lot paving
         ck.sw.top(cx - 22, front, cx + 22, front + 18, 0.215, col(0xd8d8d8), 4);
-        poi.dealer = { pos: marker(cx, front + 2), show: [-14, -5, 5, 14].map((dx) => ({ x: cx + dx, z: front + 10, h: Math.PI })), exit: { x: cx, z: br.z1 + ROAD / 2 - LANE, h: -Math.PI / 2 } };
+        poi.dealer = { pos: at, show: [-14, -5, 5, 14].map((dx) => ({ x: cx + dx, z: front + 10, h: Math.PI })), exit: { x: cx, z: br.z1 + ROAD / 2 - LANE, h: -Math.PI / 2 } };
         break;
       }
-      case 'jewelry': standard(); poi.jewelry = marker(cx, front + 2); break;
+      case 'jewelry': poi.jewelry = shopAt(); break;
       case 'casino': standard(); poi.casino = marker(cx, front + 2); break;
       case 'business': {
         sb(24, 18, 9, spec.name.includes('Nightclub') ? 'glass' : spec.name.includes('Warehouse') ? 'warehouse' : 'teal', col(0xffffff));
@@ -567,15 +582,14 @@ export function buildWorld(scene) {
       case 'property': {
         const pos = marker(cx + 7, front + 2.5);
         if (spec.kind === 'tower') {
-          sb(30, 30, 96, 'glass', col(0xe8f0ff));
-          door(4, 4);
+          frame(sb(30, 30, 96, 'glass', col(0xe8f0ff), { kind: 'tower', lh: 4, tower: 92.2, doorW: 2.6 }));
           addSign('SKYLINE TOWER', cx, 7, front + 0.08, 14, 2, '#0a0f1a', '#d8e6ff', '#7fa8ff');
         } else if (spec.kind === 'villa') {
           ck.grass.top(ix0, iz0, ix1, iz1, 0.205, white, 8);
-          sb(26, 16, 7, 'modern', col(0xffffff));
+          const b = sb(26, 16, 7, 'modern', col(0xffffff), { kind: 'villa', lh: 3.4, levels: 2, doorW: 1.5, door: 0x3a2a20 });
           ck.prop.box(cx - 10, 7.2, front - 14, cx + 10, 10.2, front - 4, col(0xf4f4f4));
           ck.prop.box(cx - 9, 0.2, front + 6, cx + 9, 0.3, front + 13, col(0x2a8ad0)); // pool
-          door(3, 3);
+          frame(b);
           for (let k = 0; k < 4; k++) tree(ck, cx - 24 + k * 16, iz0 + 4, 1.1);
         } else {
           ck.grass.top(ix0, iz0, ix1, iz1, 0.205, white, 8);
@@ -678,7 +692,7 @@ export function buildWorld(scene) {
     const g = new THREE.Group(), det = new THREE.Group();
     for (const s of styleNames) if (!ck.facade[s].empty) g.add(ck.facade[s].mesh(facadeMats[s]));
     if (!ck.roof.empty) g.add(ck.roof.mesh(roofMat, true, true));
-    if (!ck.prop.empty) g.add(ck.prop.mesh(propMat));
+    if (!ck.prop.empty) g.add(ck.prop.finish(propMat));
     if (!ck.sw.empty) g.add(ck.sw.mesh(swMat, false, true));
     if (!ck.grass.empty) g.add(ck.grass.mesh(grassMat, false, true));
     if (!ck.road.empty) g.add(ck.road.mesh(roadMat, false, true));
@@ -737,7 +751,7 @@ export function renderMapImage(size = 2048) {
   }
   x.fillStyle = 'rgba(78,80,86,0.95)';
   for (const cc of colliders) {
-    if (cc.x1 - cc.x0 > 200 || cc.z1 - cc.z0 > 200 || cc.x1 - cc.x0 < 1 || !inCity(cc.x0, cc.z0)) continue;
+    if (cc.x1 - cc.x0 > 200 || cc.z1 - cc.z0 > 200 || cc.x1 - cc.x0 < 1 || cc.wall || cc.cars || !inCity(cc.x0, cc.z0)) continue;
     x.fillRect(tx(cc.x0), tx(cc.z0), Math.max(1, (cc.x1 - cc.x0) * S), Math.max(1, (cc.z1 - cc.z0) * S));
   }
   return { canvas: c, scale: S, offset: o };

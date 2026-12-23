@@ -238,7 +238,7 @@ export class Missions {
     const poi = G.world.poi;
     this.giver = new Marker(poi.safehouse, 0xffd23f, { icon: 'M', label: 'Mission' });
     this.activities = [];
-    poi.stores.forEach((s) => this.activities.push({ kind: 'store', pos: s.pos, marker: new Marker(s.pos, 0xff4040, { icon: '$', radius: 1 }), cd: 0 }));
+    poi.stores.forEach((s) => this.activities.push({ kind: 'store', pos: s.counter || s.pos, marker: new Marker(s.counter || s.pos, 0xff4040, { icon: '$', radius: 1 }), cd: 0 }));
     poi.banks.forEach((b, i) => this.activities.push({ kind: 'bank', pos: b.pos, bank: b, idx: i, marker: new Marker(b.pos, 0xff4040, { icon: 'B', radius: 1.2 }), cd: 0, prog: 0 }));
     poi.sprays.forEach((p) => this.activities.push({ kind: 'spray', pos: p, marker: new Marker(p, 0x40c0ff, { icon: 'S', radius: 3, height: 3 }) }));
     // pickups around the city

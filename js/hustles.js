@@ -184,7 +184,7 @@ export class Hustles {
     const place = (pos, color, icon, label, fn) => this.places.push({ pos, marker: new Marker(pos, color, { icon, radius: 1, label }), fn, label });
     place(poi.casino, GOLD, '7', 'Lucky 7 Casino', () => this.casinoMenu());
     for (const b of poi.businesses) place(b.pos, GREEN, '$', b.name, () => this.bizMenu(b));
-    this.jewelMarker = new Marker(poi.jewelry, RED, { icon: 'J', radius: 1.2 });
+    this.jewelMarker = new Marker(poi.jewelry.counter || poi.jewelry, RED, { icon: 'J', radius: 1.2 });
     this.raceMarker = new Marker(poi.racemeet, ORANGE, { icon: 'R', radius: 4, height: 3 });
   }
   serialize() { return { biz: this.biz }; }
@@ -327,21 +327,21 @@ export class Hustles {
 
   // ----- Diamond Exchange -----
   updateJewel(dt) {
-    const J = this.jewel, P = G.player, pos = G.world.poi.jewelry;
+    const J = this.jewel, P = G.player, out = G.world.poi.jewelry, pos = out.counter || out;
     if (J.cd > 0) { J.cd -= dt; this.jewelMarker.setVisible(J.cd <= 0); if (J.cd <= 0) { J.cases = 0; J.alarm = false; } return; }
     if (P.vehicle || dist(pos) > 2.2 || P.dead) return;
     G.prompt = `Hold E to smash display cases (${J.cases}/6)`;
     if (!key('KeyE')) return;
     if (!J.alarm) {
       J.alarm = true; G.wanted.setMinStars(3); G.hud.notify('Silent alarm! Security is coming.', '#ff7070');
-      for (let k = 0; k < 3; k++) { const g = spawnPed('guard', pos.x + (k - 1) * 4, pos.z + 6, { weapon: pick(['pistol', 'smg']) }); g.aggro = true; g.state = 'combat'; }
+      for (let k = 0; k < 3; k++) { const g = spawnPed('guard', out.x + (k - 1) * 4, out.z + 4, { weapon: pick(['pistol', 'smg']) }); g.aggro = true; g.state = 'combat'; }
       scareNear(pos, 40);
     }
     J.prog += dt; G.hold = { label: `SMASHING CASE ${J.cases + 1}/6`, t: J.prog / 2.5 };
     if (J.prog >= 2.5) {
       J.prog = 0; J.cases++;
       const cash = randInt(4500, 7500); P.addMoney(cash); G.hud.notify(`Diamonds +${fmtMoney(cash)}`, '#bfe8ff');
-      G.audio && G.audio.crash(0.8, pos); G.particles.sparks({ x: pos.x, y: 1.2, z: pos.z - 1 }, 12, new THREE.Color(0xbfe8ff));
+      G.audio && G.audio.crash(0.8, pos); G.particles.sparks({ x: pos.x, y: 1.2, z: pos.z + 1 }, 12, new THREE.Color(0xbfe8ff));
       if (J.cases === 3) { G.wanted.setMinStars(4); G.hud.notify('SWAT has been dispatched!', '#ff7070'); }
       if (J.cases >= 6) { J.cd = 600; G.stats.robberies++; G.hud.bigMessage('DIAMONDS SECURED', 'Now lose the heat!', '#bfe8ff', 3); }
     }

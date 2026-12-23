@@ -10,6 +10,7 @@ import {
   townAt, townOfNode, cityNode, TOWNS, HIGHWAYS, ROAD_EDGES, ROAD_NODES, neighbors, fbm, hash2, smooth,
 } from './land.js';
 import { scatterType, addCell, dropCell } from './scatter.js';
+import { addBuilding, shellWalls, SHOPS } from './interiors.js';
 import { MB, addCollider, extraCollide, blockRect, colliders } from './world.js';
 
 const S = TSZ / TRES, SB = S + 3; // cells per tile side, heights row length (with a 1-cell border)
@@ -455,20 +456,22 @@ function buildTowns() {
       sw.top(br.x0, br.z0 + 3, br.x0 + 3, br.z1 - 3, e, white); sw.top(br.x1 - 3, br.z0 + 3, br.x1, br.z1 - 3, e, white);
       const kind = shopAt.get((bi - i0) + ',' + (bj - j0));
       const cx = br.cx, front = br.z1 - 5;
-      const shop = (w, d, h, style, tint, txt, bg, fg, acc) => {
+      const shop = (w, d, h, style, tint, txt, bg, fg, acc, type) => {
         const x0 = cx - w / 2, x1 = cx + w / 2, z0 = front - d;
-        F(style).walls(x0, 0, z0, x1, h, front, tint, 32, 24);
+        const b = SHOPS[type] && addBuilding({ x0, z0, x1, z1: front, base: 0.12, sink: 0.2, top: h, roof: 0.6, front: 's', kind: type, lh: 3.6, doorW: 2.2, doorH: 2.5, door: 0x2a3a48, prop });
+        if (b) shellWalls(F(style), b, tint, 32, 24); else F(style).walls(x0, 0, z0, x1, h, front, tint, 32, 24);
         roof.top(x0, z0, x1, front, h, col(0x8a8884), 6);
         prop.box(x0, h, z0, x1, h + 0.6, z0 + 0.3, tint.clone().multiplyScalar(0.7)); prop.box(x0, h, front - 0.3, x1, h + 0.6, front, tint.clone().multiplyScalar(0.7));
-        prop.box(cx - 1.5, 0, front, cx + 1.5, 3, front + 0.15, col(0x1c1f24));
+        const fc = col(0x1c1f24);
+        if (b) { prop.box(cx - 1.25, 0, front, cx - 1.1, 2.77, front + 0.12, fc); prop.box(cx + 1.1, 0, front, cx + 1.25, 2.77, front + 0.12, fc); prop.box(cx - 1.1, 2.62, front, cx + 1.1, 2.77, front + 0.12, fc); } else prop.box(cx - 1.5, 0, front, cx + 1.5, 3, front + 0.15, fc);
         prop.box(x0 + 1.5, 0.4, front, cx - 2.2, 2.6, front + 0.12, col(0x9fc6e0)); prop.box(cx + 2.2, 0.4, front, x1 - 1.5, 2.6, front + 0.12, col(0x9fc6e0));
-        addCollider(x0, z0, x1, front, h + 0.6);
+        if (!b) addCollider(x0, z0, x1, front, h + 0.6);
         if (txt) sign(txt, cx, h - 1.3, front + 0.1, Math.min(w - 2, 4 + txt.length * 0.75), 1.8, bg, fg, acc);
-        return { x: cx, y: 0, z: front + 2.5 };
+        return { x: cx, y: 0, z: front + 2.5, counter: b ? b.counter : undefined };
       };
-      if (kind === 'store') { const p = shop(20, 14, 6, 'stucco', col(0xffffff), '24/7 MART', '#13803d', '#ffffff', '#ffcf20'); poi.stores.push({ pos: p, block: br }); G.world.parkingSpots.push({ x: cx - 17, z: front + 0.5, h: 0 }); }
-      else if (kind === 'burger') { const p = shop(20, 16, 6, 'stucco', col(0xffe0c0), 'BIG BITE BURGERS', '#c62828', '#ffeb3b', '#ffeb3b'); poi.burgers.push(p); }
-      else if (kind === 'gunshop') { const p = shop(18, 14, 6, 'brick', col(0xbfa48f), 'AMMO & ARMS', '#1b1b1b', '#ff5a1f', '#ff5a1f'); poi.gunshops.push(p); }
+      if (kind === 'store') { const p = shop(20, 14, 6, 'stucco', col(0xffffff), '24/7 MART', '#13803d', '#ffffff', '#ffcf20', kind); poi.stores.push({ pos: p, counter: p.counter, block: br }); G.world.parkingSpots.push({ x: cx - 17, z: front + 0.5, h: 0 }); }
+      else if (kind === 'burger') { const p = shop(20, 16, 6, 'stucco', col(0xffe0c0), 'BIG BITE BURGERS', '#c62828', '#ffeb3b', '#ffeb3b', kind); poi.burgers.push(p); }
+      else if (kind === 'gunshop') { const p = shop(18, 14, 6, 'brick', col(0xbfa48f), 'AMMO & ARMS', '#1b1b1b', '#ff5a1f', '#ff5a1f', kind); poi.gunshops.push(p); }
       else if (kind === 'clinic') { const p = shop(28, 20, 9, 'modern', col(0xffffff), '+ CLINIC', '#ffffff', '#d11a2a', '#d11a2a'); poi.hospitals.push({ pos: p, spawn: { x: p.x + 6, y: 0, z: p.z + 1 } }); }
       else if (kind === 'sheriff') {
         const p = shop(26, 18, 8, 'office', col(0xdfe6ef), 'SHERIFF', '#1d3f8f', '#ffffff', '#ffffff');
@@ -491,7 +494,7 @@ function buildTowns() {
       const lots = kind ? (kind === 'gas' ? [] : [[0, 0], [1, 0]]) : [[0, 0], [1, 0], [0, 1], [1, 1]];
       for (const [a, b] of lots) {
         const lx0 = br.x0 + 3 + a * 29, lz0 = br.z0 + 3 + b * 29, front2 = b === 0 ? 'n' : 's';
-        const w = 10 + rng() * 4, d = 8 + rng() * 3, hx = lx0 + 14.5 - w / 2 + (rng() - 0.5) * 3;
+        const w = 11.8 + rng() * 2.4, d = 9.8 + rng() * 1.2, hx = lx0 + 14.5 - w / 2 + (rng() - 0.5) * 3;
         const hz0 = front2 === 'n' ? lz0 + 6 : lz0 + 29 - 6 - d;
         house(F('house'), roof, prop, hx, hz0, hx + w, hz0 + d, rng() < 0.25 ? 2 : 1, rng() < 0.5, front2, rng, col);
         trees.push({ x: lx0 + (a ? 24 : 4), z: lz0 + 14 + (rng() - 0.5) * 8, s: 0.8 + rng() * 0.5 });
@@ -503,7 +506,7 @@ function buildTowns() {
     prop.box(sx - 3.2, 0, sz - 0.1, sx - 3, 3.2, sz + 0.1, col(0x5a4a3a)); prop.box(sx + 3, 0, sz - 0.1, sx + 3.2, 3.2, sz + 0.1, col(0x5a4a3a));
     sign('WELCOME TO ' + T.name.toUpperCase(), sx, 2.6, sz + 0.12, 7, 1.4, '#1e4d2b', '#ffffff', '#ffd23f');
     for (const s in fac) if (!fac[s].empty) grp.add(fac[s].mesh(M.facadeMats[s]));
-    grp.add(roof.mesh(M.roofMat), prop.mesh(M.propMat), sw.mesh(M.swMat, false, true), road.mesh(M.roadMat, false, true), inter.mesh(M.interMat, false, true));
+    grp.add(roof.mesh(M.roofMat), prop.finish(M.propMat), sw.mesh(M.swMat, false, true), road.mesh(M.roadMat, false, true), inter.mesh(M.interMat, false, true));
     // street lamps & yard trees
     const by = new Map(), at = (l) => { const i = Math.floor(l.x / 80), j = Math.floor(l.z / 80), k = 't' + i + ',' + j; if (!by.has(k)) by.set(k, { x: i * 80, z: j * 80, L: { lamp: [], lampHead: [], tree: [] } }); return by.get(k).L; };
     for (const l of lamps) { const it = { x: l.x, y: 0, z: l.z, ry: l.ry }; at(l).lamp.push(it); at(l).lampHead.push(it); }
@@ -515,9 +518,9 @@ function buildTowns() {
 }
 function box2(mb, x0, y0, z0, x1, y1, z1, c) { mb.box(x0, y0, z0, x1, y1, z1, c, 2); }
 function house(fac, roof, prop, x0, z0, x1, z1, floors, ridgeX, front, rng, col) {
-  const base = 0, top = base + floors * 3;
+  const base = 0.12, top = base + floors * 3;
   const tint = new THREE.Color().setHSL([0.08, 0.12, 0.55, 0.33, 0, 0.6][Math.floor(rng() * 6)], 0.25 + rng() * 0.2, 0.78 + rng() * 0.12);
-  fac.walls(x0, base, z0, x1, top, z1, tint, 32, 24, Math.floor(rng() * 8) / 8, 0);
+  const uo = Math.floor(rng() * 8) / 8;
   const rc = col([0x5a3a2a, 0x3a3d42, 0x7a2e22, 0x2e3a4a, 0x4a4a4a][Math.floor(rng() * 5)]);
   const oh = 0.45, rh = 2.2 + rng() * 0.8, gc = tint.clone().multiplyScalar(0.95);
   if (ridgeX) {
@@ -531,10 +534,9 @@ function house(fac, roof, prop, x0, z0, x1, z1, floors, ridgeX, front, rng, col)
     roof.quad([x0 - oh, top, z0 - oh], [x0 - oh, top, z1 + oh], [xm, top + rh, z1 + oh], [xm, top + rh, z0 - oh], null, [0, 0, 3, 0, 3, 1, 0, 1], rc);
     prop.tri([x0, top, z1], [x1, top, z1], [xm, top + rh, z1], gc); prop.tri([x1, top, z0], [x0, top, z0], [xm, top + rh, z0], gc);
   }
-  const mx = (x0 + x1) / 2, dc = col([0x6b3a1e, 0x1e3a6b, 0x7a1e1e, 0x2a4a2a][Math.floor(rng() * 4)]);
-  if (front === 's') prop.box(mx - 0.6, base, z1, mx + 0.6, base + 2.2, z1 + 0.08, dc);
-  else prop.box(mx - 0.6, base, z0 - 0.08, mx + 0.6, base + 2.2, z0, dc);
-  addCollider(x0, z0, x1, z1, top + rh);
+  const door = [0x6b3a1e, 0x1e3a6b, 0x7a1e1e, 0x2a4a2a][Math.floor(rng() * 4)];
+  const b = addBuilding({ x0, z0, x1, z1, base, sink: 0.2, top, roof: rh, front, kind: 'house', levels: floors, door, prop });
+  shellWalls(fac, b, tint, 32, 24, uo, 0);
 }
 
 // ---------- setup ----------
@@ -642,7 +644,7 @@ export function renderWorldMap(size = 2048) {
   x.stroke();
   x.fillStyle = 'rgba(70,72,78,0.95)';
   for (const cc of colliders) {
-    if (inCity(cc.x0, cc.z0) || cc.x1 - cc.x0 > 200 || cc.z1 - cc.z0 > 200 || cc.x1 - cc.x0 < 1) continue;
+    if (inCity(cc.x0, cc.z0) || cc.x1 - cc.x0 > 200 || cc.z1 - cc.z0 > 200 || cc.x1 - cc.x0 < 1 || cc.wall || cc.cars) continue;
     x.fillRect(tx(cc.x0), tx(cc.z0), Math.max(1, (cc.x1 - cc.x0) * Sc), Math.max(1, (cc.z1 - cc.z0) * Sc));
   }
   return { canvas: c, scale: Sc, offset: WH };

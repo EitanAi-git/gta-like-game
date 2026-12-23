@@ -115,7 +115,7 @@ export class Crimes {
       if (c.car && c.car.ai) c.car.ai.cruise = 0; // the driver stops for them
       if (c.t > 25 || (c.car ? c.car.removed || c.car.driver !== 'npc' : !alive(v))) return this.flee(c);
       const reach = c.car ? c.car.T.wid / 2 + 1.1 : c.type === 'shooting' ? 9 : 1.3;
-      const d = s.moveToward(goal.pos.x, goal.pos.z, c.car ? 6 : 3.4, dt);
+      const d = s.moveToward(goal.pos.x, goal.pos.z, c.car ? 6 : 3.4, dt, goal.pos.y);
       if (d < reach + (c.car ? 1.2 : 0)) {
         s.speed = 0; s.h = Math.atan2(goal.pos.x - s.pos.x, goal.pos.z - s.pos.z); s.char.setWeapon(s.weapon);
         if (c.car) { this.stealCar(c); return; }
@@ -193,7 +193,7 @@ export class Crimes {
       if (!alive(o) || o.state === 'ragdoll' || o.state === 'getup' || o.state === 'stunned' || G.wanted.stars > 0) continue;
       if (lethal && !s.subdued) { if (o.state === 'scripted') { o.state = 'combat'; o.target = s; } continue; }
       if (o.state !== 'scripted') { if (o.target === s || !o.target || !alive(o.target)) o.state = 'scripted'; else continue; }
-      const d = o.moveToward(s.pos.x, s.pos.z, 8.2, dt);
+      const d = o.moveToward(s.pos.x, s.pos.z, 8.2, dt, s.pos.y);
       if (d < 1.4) { // cuffed by an officer, who walks them away
         this.cuff(s); s.escortBy = o; o.state = 'leave'; o.escorting = s;
         if (c.marker) G.hud.notify('Another officer caught the suspect', '#7fb0ff');

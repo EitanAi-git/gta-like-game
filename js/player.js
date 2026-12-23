@@ -6,6 +6,7 @@ import { key, keyPressed, mouse, analog } from './input.js';
 import { clamp, damp, dampAngle, lerp, wrapAngle } from './util.js';
 import { inCity } from './land.js';
 import { rayTrunks } from './terrain.js';
+import { floorHeight, buildingAt } from './interiors.js';
 import { collideCircle, groundHeight, rayBuildings, SEA } from './world.js';
 import { WEAPONS, WEAPON_ORDER, raycast, applyHit, tracer, muzzleFlash, crime, fireRocket, sprayCone, taserShot } from './combat.js';
 import { spawnPed, scareNear } from './peds.js';
@@ -295,7 +296,7 @@ export class Player {
     if (aiming || recentlyShot) this.h = dampAngle(this.h, cam.yaw, 20, dt);
     else if (l > 0 && this.stunT <= 0) this.h = dampAngle(this.h, Math.atan2(wx, wz), 12, dt);
     // jump / gravity
-    let gy = groundHeight(this.pos.x, this.pos.z);
+    let gy = floorHeight(this.pos.x, this.pos.z, this.pos.y);
     // deep water: swim at the surface; shallow water slows you down
     this.swimming = gy < SEA - 1.3; this.wading = !this.swimming && gy < SEA - 0.35;
     if (this.swimming) gy = SEA - 1.3;
@@ -367,18 +368,19 @@ export function updateCamera(dt) {
     const rx = -Math.cos(c.yaw), rz = Math.sin(c.yaw), sh = 0.4 + c.aim * 0.3;
     const py = P.dead || P.stunT > 0 ? 0.6 : 1.55;
     pivot.set(P.pos.x + rx * sh, P.pos.y + py, P.pos.z + rz * sh);
-    dist = lerp([2.4, 3.4, 5][c.mode], 1.5, c.aim);
+    const inside = buildingAt(P.pos.x, P.pos.z) ? 1 : 0; c.inside = damp(c.inside ?? 0, inside, 6, dt);
+    dist = lerp(lerp([2.4, 3.4, 5][c.mode], [1.8, 2.3, 2.9][c.mode], c.inside), 1.5, c.aim); // closer indoors
   }
   const cp = Math.cos(c.pitch);
   fwd.set(Math.sin(c.yaw) * cp, -Math.sin(c.pitch), Math.cos(c.yaw) * cp);
   back.copy(fwd).negate();
-  let t = rayBuildings(pivot, back, dist + 0.3);
+  let t = rayBuildings(pivot, back, dist + 0.3, true);
   if (!inCity(pivot.x, pivot.z)) t = Math.min(t, rayTrunks(pivot, back, dist + 0.3));
   const d = Math.max(0.5, Math.min(dist, t - 0.3));
   c.dist = d < c.dist ? d : damp(c.dist, d, 5, dt);
   cam.position.copy(pivot).addScaledVector(back, c.dist);
   if (!v && !P.dead) P.char.root.visible = c.dist > 0.8; // hide the player when the camera is pushed into them
-  const gy = Math.max(groundHeight(cam.position.x, cam.position.z), SEA) + 0.25;
+  const gy = Math.max(floorHeight(cam.position.x, cam.position.z, cam.position.y), SEA) + 0.25;
   if (cam.position.y < gy) cam.position.y = gy;
   look.copy(pivot).add(fwd);
   if (c.shake > 0) {

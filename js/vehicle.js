@@ -238,7 +238,7 @@ export class Vehicle {
     const fx = Math.sin(this.h), fz = Math.cos(this.h), r = this.T.wid / 2;
     for (const off of this.circleOffsets()) {
       const p = { x: this.pos.x + fx * off, z: this.pos.z + fz * off }, ox = p.x, oz = p.z;
-      const hit = collideCircle(p, r, this.pos.y + 0.3);
+      const hit = collideCircle(p, r, this.pos.y + 0.3, true);
       if (!hit) continue;
       this.pos.x += p.x - ox; this.pos.z += p.z - oz;
       const pvx = this.vx + this.av * fz * off, pvz = this.vz - this.av * fx * off;

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { G, justOpened, markOpened } from './state.js';
 import { initInput, endFrame, keyPressed, requestLock, releaseLock, mouse } from './input.js';
 import { buildWorld, randomLaneSpot, groundHeight, updateWorld } from './world.js';
+import { updateInteriors } from './interiors.js';
 import { Crimes } from './crime.js';
 import { updateCulling } from './culling.js';
 import { Sky } from './sky.js';
@@ -296,6 +297,7 @@ function frame() {
   G.wanted.update(dt);
   G.careers.update(dt);
   G.crimes.update(dt);
+  updateInteriors(dt);
   G.hustles.update(dt);
   G.missions.update(dt);
   updatePickups(dt);

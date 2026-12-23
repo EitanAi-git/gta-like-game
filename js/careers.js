@@ -50,11 +50,11 @@ export class Careers {
     const place = (pos, color, icon, label, fn, opts = {}) => this.places.push({ pos, marker: new Marker(pos, color, { icon, radius: opts.radius || 1, height: opts.height, label }), fn, label, car: opts.car });
     for (const p of poi.police) place(p.pos, 0x4f8cff, 'P', 'Police', () => this.policeMenu());
     for (const k in poi.hangouts) place(poi.hangouts[k], GANGS[k].color, 'X', GANGS[k].name, () => this.gangMenu(k));
-    for (const p of poi.gunshops) place(p, 0x40ff80, 'G', 'Gun shop', () => this.gunMenu());
-    for (const p of poi.hardware) place(p, 0x40ff80, 'T', 'Tools & Sports', () => this.toolsMenu());
-    for (const p of poi.clothing) place(p, 0xff7ac8, 'C', 'Clothes', () => this.clothesMenu());
-    for (const p of poi.burgers) place(p, 0xffa040, 'F', 'Food', () => this.foodMenu());
-    place(poi.dealer.pos, 0x7fd3ff, 'D', 'Car dealer', () => this.dealerMenu());
+    for (const p of poi.gunshops) place(p.counter || p, 0x40ff80, 'G', 'Gun shop', () => this.gunMenu());
+    for (const p of poi.hardware) place(p.counter || p, 0x40ff80, 'T', 'Tools & Sports', () => this.toolsMenu());
+    for (const p of poi.clothing) place(p.counter || p, 0xff7ac8, 'C', 'Clothes', () => this.clothesMenu());
+    for (const p of poi.burgers) place(p.counter || p, 0xffa040, 'F', 'Food', () => this.foodMenu());
+    place(poi.dealer.pos.counter || poi.dealer.pos, 0x7fd3ff, 'D', 'Car dealer', () => this.dealerMenu());
     for (const pr of poi.properties) place(pr.pos, 0x7dff8a, 'H', pr.name, () => this.propertyMenu(pr));
     const sh = poi.safehouse;
     this.spawnOwned(this.owned[0], { x: sh.x - 6, z: sh.z + 6, h: Math.PI / 2 });
