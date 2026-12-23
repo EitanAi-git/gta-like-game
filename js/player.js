@@ -7,7 +7,8 @@ import { clamp, damp, dampAngle, lerp, wrapAngle } from './util.js';
 import { inCity } from './land.js';
 import { rayTrunks } from './terrain.js';
 import { floorHeight, buildingAt } from './interiors.js';
-import { collideCircle, groundHeight, rayBuildings, SEA } from './world.js';
+import { seatPlayer } from './boats.js';
+import { deckAt, collideCircle, groundHeight, rayBuildings, SEA } from './world.js';
 import { WEAPONS, WEAPON_ORDER, raycast, applyHit, tracer, muzzleFlash, crime, fireRocket, sprayCone, taserShot } from './combat.js';
 import { spawnPed, scareNear } from './peds.js';
 import { spawnPickup } from './pickups.js';
@@ -182,7 +183,7 @@ export class Player {
     if (v.crew) v.crew = null;
     if (v.owned) G.hud.notify('Your ' + v.T.name, '#7fd3ff');
     v.driver = 'player'; v.ai = null; v.parked = false; v.siren = false;
-    this.vehicle = v; this.char.root.visible = false;
+    this.vehicle = v; this.char.root.visible = !!v.T.boat;
     G.hud.showCarName(v.T.name);
     G.audio && G.audio.door();
     G.cam.lastMouse = -10;
@@ -193,14 +194,19 @@ export class Player {
     if (!force && v.absSpeed > 12) return;
     const left = { x: Math.cos(v.h), z: -Math.sin(v.h) };
     let placed = null;
-    for (const side of [1, -1, 0]) {
+    if (v.T.boat) for (let r = 0.75; r < 3.2 && !placed; r += 0.6) for (const side of [1, -1]) { // step onto a pier if there is one
+      const o = side * (v.T.wid / 2 + r), p = { x: v.pos.x + left.x * o, z: v.pos.z + left.z * o }; if (deckAt(p.x, p.z)) { placed = p; break; }
+    }
+    if (!placed) for (const side of [1, -1, 0]) {
       const off = side === 0 ? { x: Math.sin(v.h) * (v.T.len / 2 + 1), z: Math.cos(v.h) * (v.T.len / 2 + 1) } : { x: left.x * side * (v.T.wid / 2 + 0.75), z: left.z * side * (v.T.wid / 2 + 0.75) };
       const p = { x: v.pos.x + off.x, z: v.pos.z + off.z }, ox = p.x, oz = p.z;
       collideCircle(p, 0.35, 0);
       if (Math.hypot(p.x - ox, p.z - oz) < 0.2) { placed = p; break; }
     }
     if (!placed) placed = { x: v.pos.x + left.x * (v.T.wid / 2 + 0.75), z: v.pos.z + left.z * (v.T.wid / 2 + 0.75) };
-    this.pos.set(placed.x, groundHeight(placed.x, placed.z), placed.z);
+    const dk = v.T.boat && deckAt(placed.x, placed.z);
+    this.pos.set(placed.x, dk ? dk.y : Math.max(groundHeight(placed.x, placed.z), SEA - 1.3), placed.z);
+    this.char.root.rotation.set(0, this.h, 0); this.char.legL.rotation.x = this.char.legR.rotation.x = 0;
     this.h = v.h; this.vx = v.vx * 0.3; this.vz = v.vz * 0.3;
     v.driver = null; v.ctrl.throttle = 0; v.ctrl.steer = 0; v.ctrl.handbrake = true;
     this.vehicle = null; this.char.root.visible = true;
@@ -269,7 +275,7 @@ export class Player {
     if (keyPressed('KeyG') && v.isPolice) { v.siren = !v.siren; G.hud.notify(v.siren ? 'Siren on' : 'Siren off', '#9fd0ff'); }
     if (keyPressed('KeyF') || keyPressed('Enter')) this.exitVehicle();
     this.pos.copy(v.pos); this.h = v.h; this.moveSpeed = v.absSpeed;
-    this.char.root.position.copy(v.pos);
+    if (!v.T.boat) this.char.root.position.copy(v.pos);
   }
 
   updateOnFoot(dt) {
@@ -359,7 +365,7 @@ export function updateCamera(dt) {
   let dist;
   if (v) {
     pivot.set(v.pos.x, v.pos.y + v.T.hgt + 0.45, v.pos.z);
-    dist = [0.7, 1, 1.45][c.mode] * (4.2 + v.T.len);
+    dist = [0.7, 1, 1.45][c.mode] * (4.2 + (v.T.cam || v.T.len));
     if (G.time - c.lastMouse > 1.3 && Math.abs(v.speed) > 2) {
       c.yaw = dampAngle(c.yaw, v.speed > 0 ? v.h : v.h, 2.6, dt);
       c.pitch = damp(c.pitch, 0.2, 2, dt);
@@ -371,6 +377,7 @@ export function updateCamera(dt) {
     const inside = buildingAt(P.pos.x, P.pos.z) ? 1 : 0; c.inside = damp(c.inside ?? 0, inside, 6, dt);
     dist = lerp(lerp([2.4, 3.4, 5][c.mode], [1.8, 2.3, 2.9][c.mode], c.inside), 1.5, c.aim); // closer indoors
   }
+  if (v && v.T.boat) seatPlayer(P, dt);
   const cp = Math.cos(c.pitch);
   fwd.set(Math.sin(c.yaw) * cp, -Math.sin(c.pitch), Math.cos(c.yaw) * cp);
   back.copy(fwd).negate();

@@ -5,7 +5,7 @@ import { G, diff, newId } from './state.js';
 import { Character, randomLook } from './character.js';
 import { clamp, rand, randInt, pick, dampAngle, damp } from './util.js';
 import { floorHeight, buildingAt, waypoint } from './interiors.js';
-import { blockRect, collideCircle, groundHeight, N, HALF, CELL, lineOfSight, GANGS, gangAtBlock, blockIndex } from './world.js';
+import { blockRect, collideCircle, groundHeight, N, HALF, CELL, lineOfSight, GANGS, gangAtBlock, blockIndex, SEA } from './world.js';
 import { crime, npcShoot, npcShootPed } from './combat.js';
 import { spawnPickup } from './pickups.js';
 
@@ -163,6 +163,7 @@ export class Ped {
   }
   // ty: height of the goal, so people use stairs. Returns the straight distance to the goal.
   moveToward(tx, tz, speed, dt, ty = this.pos.y) {
+    if (this.swimming) speed *= 0.45;
     let dx = tx - this.pos.x, dz = tz - this.pos.z;
     const dist = Math.hypot(dx, dz);
     if (dist < 0.05) { this.speed = 0; return dist; }
@@ -258,7 +259,7 @@ export class Ped {
         this.vel.y -= 20 * dt;
         this.pos.addScaledVector(this.vel, dt);
         this.char.body.rotation.x += this.spin * dt;
-        const gy = floorHeight(this.pos.x, this.pos.z, this.pos.y);
+        const gy = Math.max(floorHeight(this.pos.x, this.pos.z, this.pos.y), SEA - 1.5);
         if (this.pos.y <= gy && this.vel.y < 0) {
           this.pos.y = gy;
           if (this.vel.length() > 4) { this.vel.y = -this.vel.y * 0.25; this.vel.x *= 0.5; this.vel.z *= 0.5; }
@@ -309,7 +310,9 @@ export class Ped {
     const still = this.state === 'ragdoll' || this.state === 'dead' || this.state === 'getup' || (this.state === 'stunned' && this.stunKind === 'taser');
     if (!still) {
       collideCircle(this.pos, 0.32, this.pos.y);
-      this.pos.y = damp(this.pos.y, floorHeight(this.pos.x, this.pos.z, this.pos.y), 20, dt);
+      const fy = floorHeight(this.pos.x, this.pos.z, this.pos.y);
+      this.pos.y = damp(this.pos.y, Math.max(fy, SEA - 1.3), 20, dt); // swim in deep water
+      this.swimming = fy < SEA - 1.3;
       if (this.speed > 1) {
         this.stuckT += dt;
         if (this.stuckT > 0.8) {

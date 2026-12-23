@@ -5,6 +5,7 @@ import { clamp, wrapAngle, rand, damp, dampAngle } from './util.js';
 import { findPath, nearestNode, nodePos, lineOfSight, randomLaneSpot, neighbors, groundHeight, SEA } from './world.js';
 import { inCity } from './land.js';
 import { Vehicle, TrafficAI } from './vehicle.js';
+import { atSea, policeBoats, standDown, PoliceBoatAI, seaDepth } from './boats.js';
 import { spawnPed } from './peds.js';
 import { npcShoot, explosion, crime } from './combat.js';
 
@@ -106,7 +107,7 @@ export class Wanted {
     }
     for (const v of G.vehicles) {
       if (!v.isPolice || v.driver !== 'cop' || v.dead) continue;
-      if (v.pos.distanceTo(pp) < 75 && lineOfSight(v.pos.x, v.pos.y + 1.5, v.pos.z, pp.x, pp.y + 1.2, pp.z)) return true;
+      if (v.pos.distanceTo(pp) < (v.T.boat ? 150 : 75) && lineOfSight(v.pos.x, v.pos.y + 1.5, v.pos.z, pp.x, pp.y + 1.2, pp.z)) return true;
     }
     if (G.heli && !G.heli.dead && Math.hypot(G.heli.pos.x - pp.x, G.heli.pos.z - pp.z) < 70) return true;
     return false;
@@ -118,6 +119,7 @@ export class Wanted {
     if (this.stars === 0 || P.dead) {
       // idle police leave; abandoned cop cars despawn when far away
       for (const v of G.vehicles) if (v.isPolice && v.ai instanceof PoliceAI) { v.siren = false; toTraffic(v); }
+      standDown();
       if (G.heli) G.heli.leave = true;
       updateHeli(dt);
       return;
@@ -135,12 +137,13 @@ export class Wanted {
     for (const v of G.vehicles) if (v.ai instanceof PoliceAI && !v.dead) cars++;
     for (const p of G.peds) if (p.isCop && !p.dead && !p.removed) foot++;
     const k = diff().copCount, wantCars = Math.max(1, Math.round([0, 1, 2, 3, 4, 6][this.stars] * k)), wantFoot = Math.max(1, Math.round([0, 2, 4, 6, 9, 12][this.stars] * k));
+    const sea = atSea(pp); policeBoats(dt, pp, sea);
     // convert nearby patrol cars into pursuers
     for (const v of G.vehicles) {
       if (v.isPolice && v.driver === 'cop' && v.ai instanceof TrafficAI && v.pos.distanceTo(pp) < 120 && cars < wantCars) { v.ai = new PoliceAI(v); v.siren = true; cars++; }
     }
     this.spawnT -= dt;
-    if (this.spawnT <= 0 && cars < wantCars && foot < wantFoot + 3) {
+    if (!sea && this.spawnT <= 0 && cars < wantCars && foot < wantFoot + 3) {
       this.spawnT = Math.max(1.5, 4.5 - this.stars * 0.6) * diff().cop.dispatch;
       spawnCopCar(this.stars >= 4 && Math.random() < 0.45 ? 'swat' : 'police', pp);
     }
@@ -161,6 +164,7 @@ export class Wanted {
       if (!p.isCop || p.dead || p.removed || p.state === 'ragdoll' || p.state === 'getup' || p.state === 'board') continue;
       if (Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z) < (onFoot ? 1.9 : P.vehicle.T.wid / 2 + 1.6)) { near = true; break; }
     }
+    if (!near) for (const v of G.vehicles) if (v.ai instanceof PoliceBoatAI && !v.dead && v.pos.distanceTo(pp) < v.T.len / 2 + (onFoot ? 0 : P.vehicle.T.wid / 2) + 4.5) { near = true; break; }
     if (near && slow) this.bustT += dt * (P.stunT > 0 ? 2 : 1); else this.bustT = Math.max(0, this.bustT - dt * 2);
     if (this.bustT > (onFoot ? 1.5 : 2.5) * diff().cop.bust) { this.bustT = 0; G.onBusted && G.onBusted(); }
   }
@@ -274,6 +278,12 @@ export class PoliceAI {
     // slow down in time to stop next to the player
     if (near && v.speed > Math.sqrt(2 * 9 * Math.max(0, d - 11)) + 1) thr = -1;
     if (block < stop) thr = v.speed > 1 ? -1 : 0;
+    // stop at the water's edge instead of driving into the sea
+    if (!inCity(v.pos.x, v.pos.z) && v.speed > -1 && seaDepth(v.pos.x + fx * (stop + 3), v.pos.z + fz * (stop + 3)) > 0.4) {
+      thr = v.speed > 1 ? -1 : 0; v.ctrl.handbrake = true;
+      if (Math.abs(v.speed) < 1.5 && d < 70) { v.ctrl.throttle = 0; this.deploy(); return; }
+      if (Math.abs(v.speed) < 1.5) { v.ctrl.throttle = 0; return; }
+    }
     if (W.seen && d < (onFoot ? 16 : 9) && (onFoot || P.vehicle.absSpeed < 2)) {
       thr = v.speed > 1 ? -1 : 0; v.ctrl.handbrake = false;
       this.deployT += dt;

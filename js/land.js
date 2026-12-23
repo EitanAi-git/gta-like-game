@@ -4,7 +4,8 @@ import { clamp } from './util.js';
 
 export const N = 28, CELL = 80, ROAD = 16, BLOCK = 64, SW = 4, HALF = (N * CELL) / 2, LANE = 3.8;
 export const LAND = HALF + 80; // edge of the city's beach ring
-export const WH = 8480;        // half-size of the island (about 17 km across, ~50x the old land area)
+export const MAIN = 8480;      // half-size of the main island (about 17 km across, ~50x the old land area)
+export const WH = 12800;       // half-size of the whole world: open sea and smaller islands around it
 export const SEA = -0.8;       // water level
 export const TSZ = 640, TRES = 10; // terrain tile size and grid spacing (metres)
 export const roadC = (i) => -HALF + i * CELL;
@@ -13,7 +14,7 @@ export const inCity = (x, z) => Math.abs(x) < LAND && Math.abs(z) < LAND;
 // ---------- road network ----------
 // Highways on the 80 m road lattice: [axis, fixed index, from, to]. 'h' runs along x (fixed j), 'v' along z (fixed i).
 export const HIGHWAYS = [
-  ['h', 14, -72, 0], ['h', 14, 28, 100], ['v', 14, -72, 0], ['v', 14, 28, 100], // the cross out of the city
+  ['h', 14, -84, 0], ['h', 14, 28, 109], ['v', 14, -72, 0], ['v', 14, 28, 103], // the cross out of the city (on to the marinas west, east and south)
   ['h', -36, -36, 64], ['h', 64, -36, 64], ['v', -36, -36, 64], ['v', 64, -36, 64], // ring road (~4 km out)
   ['h', -72, -72, 100], ['h', 100, -72, 100], ['v', -72, -72, 100], ['v', 100, -72, 100], // coast road (~7 km out)
 ];
@@ -39,6 +40,43 @@ export const REGIONS = [
   { name: 'Greenfield Farms', x: 5600, z: -1800 },
   { name: 'Harbor Bay', x: LAND + 450, z: 560 },
 ];
+
+// ---------- islands, marinas and docks ----------
+export const ISLANDS = [
+  { name: 'Palm Cay', type: 'palm', x: 9700, z: 600, r: 520, dock: [-1, 0], kind: 'resort' },
+  { name: 'Verdant Isle', type: 'jungle', x: 9800, z: 6200, r: 650, dock: [-1, 0], kind: 'jetty' },
+  { name: 'Lantern Rock', type: 'rock', x: 5200, z: -9700, r: 450, dock: [0, 1], kind: 'jetty' },
+  { name: 'Gravewood Isle', type: 'dead', x: -9800, z: -3200, r: 600, dock: [1, 0], kind: 'jetty' },
+  { name: 'Gullhaven', type: 'meadow', x: 1500, z: 9650, r: 500, dock: [0, -1], kind: 'village' },
+  { name: 'Castaway Key', type: 'palm', x: -9400, z: 8900, r: 190, dock: null, kind: 'treasure' },
+];
+for (const s of ISLANDS) REGIONS.push({ name: s.name, x: s.x, z: s.z - s.r * 0.6 });
+REGIONS.push({ name: 'Eastern Sea', x: 10600, z: -4300 }, { name: 'Southern Sea', x: -3800, z: 10400 }, { name: 'Western Sea', x: -10700, z: 2900 }, { name: 'Northern Sea', x: -2600, z: -10700 });
+// Places to moor: (x, z) is the middle of the quay's edge, (dx, dz) points out to sea. W = half width and L = depth
+// of the flat ground behind the quay, B = how far the harbour basin is dug out.
+export const SITES = [
+  { name: 'City Docks', x: LAND, z: 160, dx: 1, dz: 0, W: 34, L: 0, B: 160, kind: 'city' },
+  { name: 'East Harbor Marina', x: 7690, z: 0, dx: 1, dz: 0, W: 75, L: 110, B: 260, road: 820, kind: 'marina' },
+  { name: 'South Point Marina', x: 0, z: 7180, dx: 0, dz: 1, W: 75, L: 110, B: 640, road: 310, kind: 'marina' },
+  { name: 'West Harbor Marina', x: -7900, z: 0, dx: -1, dz: 0, W: 75, L: 110, B: 260, road: 1030, kind: 'marina' },
+];
+for (const s of ISLANDS) if (s.dock) {
+  const big = s.kind !== 'jetty', d = Math.round((s.r * 0.86) / 10) * 10;
+  SITES.push({ name: s.name, isle: s, x: s.x + s.dock[0] * d, z: s.z + s.dock[1] * d, dx: s.dock[0], dz: s.dock[1], W: big ? 85 : 32, L: big ? 130 : 45, B: 200, kind: s.kind });
+}
+for (const s of SITES) { s.R = Math.max(s.L + 60, s.B + 70, s.road || 0, s.W + 60); s.h = Math.atan2(s.dx, s.dz); }
+// (u, v) around a site: u = out to sea, v = along the quay
+export const siteUV = (s, x, z) => ({ u: (x - s.x) * s.dx + (z - s.z) * s.dz, v: s.dx ? z - s.z : x - s.x });
+export const siteXZ = (s, u, v) => (s.dx ? { x: s.x + u * s.dx, z: s.z + v } : { x: s.x + v, z: s.z + u * s.dz });
+export function siteAt(x, z, m = 0) { // on (or within m of) the flat ground behind a quay
+  for (const s of SITES) {
+    if (Math.abs(x - s.x) > s.R || Math.abs(z - s.z) > s.R) continue;
+    const { u, v } = siteUV(s, x, z);
+    if (u < 12 + m && u > -s.L - m && Math.abs(v) < s.W + m) return s;
+  }
+  return null;
+}
+export function isleAt(x, z, k = 1) { for (const s of ISLANDS) if (Math.hypot(x - s.x, z - s.z) < s.r * k) return s; return null; }
 
 const nk = (i, j) => (i + 500) * 2000 + (j + 500);
 const ADJ = new Map(), EDGE = new Set();
@@ -148,9 +186,17 @@ export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); r
 // ---------- biomes ----------
 // Weights of each biome at a point: mountains (north), forest (west), desert (south-west),
 // swamp (south), dead forest (south-east), farms & lakes (east) and meadows in between.
-const W = { mtn: 0, forest: 0, desert: 0, swamp: 0, farm: 0, dead: 0, meadow: 0 };
+const W = { mtn: 0, forest: 0, desert: 0, swamp: 0, farm: 0, dead: 0, meadow: 0, palm: 0, jungle: 0 };
+const ISLE_W = { palm: 'palm', jungle: 'jungle', rock: 'mtn', dead: 'dead', meadow: 'meadow' };
 const DEAD = { x: 4300, z: 3300 }; // the dead forest, between the farms and the swamp
 export function biome(x, z) {
+  W.palm = W.jungle = 0;
+  if (Math.max(Math.abs(x), Math.abs(z)) >= MAIN) { // out at sea: the island you are at, or bare sea bed
+    const s = isleAt(x, z, 1.4);
+    W.mtn = W.forest = W.desert = W.swamp = W.farm = W.dead = W.meadow = 0;
+    W[s ? ISLE_W[s.type] : 'palm'] = 1;
+    return W;
+  }
   const wx = x + (fbm(x * 0.0004 + 50, z * 0.0004) - 0.5) * 1800, wz = z + (fbm(x * 0.0004, z * 0.0004 + 80) - 0.5) * 1800;
   const mtn = smooth(2300, 4000, -wz);
   const desertZ = smooth(900, 2300, wz);
@@ -192,10 +238,45 @@ function rawHeight(x, z, w) {
   if (L > 0.6 && lw > 0) h -= (L - 0.6) * 140 * lw;
   return Math.max(h, -12);
 }
+// Smaller islands: a wobbly outline, beaches, and hills that depend on the kind of island.
+function isleHeight(x, z) {
+  for (const s of ISLANDS) {
+    const dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz);
+    if (d > s.r * 1.4) continue;
+    const t = d / (s.r * (0.84 + 0.32 * fbm(x * 0.0045 + 11, z * 0.0045 - 23, 3)));
+    const k = 1 - smooth(0.82, 1.18, t), c = Math.max(0, 1 - t);
+    let h = 1.4 + fbm(x * 0.006, z * 0.006) * 3.5;
+    if (s.type === 'jungle') h += smooth(0, 0.7, c) * (12 + fbm(x * 0.005 + 5, z * 0.005) * 55);
+    else if (s.type === 'dead') h += smooth(0, 0.6, c) * fbm(x * 0.006 + 31, z * 0.006) * 24;
+    else if (s.type === 'rock') {
+      h += Math.pow(c, 1.25) * 118 + smooth(0.05, 0.4, c) * (fbm(x * 0.014, z * 0.014) - 0.5) * 34;
+      h += (96 - h) * (1 - smooth(15, 42, d)); // flat top for the lighthouse
+    } else if (s.kind === 'treasure') h += smooth(0, 0.8, c) * 6;
+    return -14 + (h + 14) * k;
+  }
+  return -14;
+}
+// Quays: flat ground at road level up to the edge, then a basin deep enough for boats.
+function shapeSites(x, z, h) {
+  for (const s of SITES) {
+    if (Math.abs(x - s.x) > s.R || Math.abs(z - s.z) > s.R) continue;
+    const { u, v } = siteUV(s, x, z), av = Math.abs(v);
+    if (u < 0.01) {
+      let k = s.L ? 1 - smooth(0, 45, Math.max(-s.L - u, av - s.W, 0)) : 0;
+      if (s.road && u > -s.road) k = Math.max(k, 1 - smooth(14, 34, av));
+      h -= h * k;
+    } else {
+      const k = (1 - smooth(s.W - 8, s.W + 26, av)) * (1 - smooth(s.B, s.B + 60, u));
+      h += (Math.min(h, -6) - h) * k;
+    }
+  }
+  return h;
+}
 // Terrain height outside the city, with roads flattened, the city ring, Harbor Bay and the open sea at the edge.
 export function terrainHeight(x, z) {
   const m = Math.max(Math.abs(x), Math.abs(z));
   if (m < LAND) return -0.03;
+  if (m >= MAIN) return shapeSites(x, z, isleHeight(x, z));
   const w = biome(x, z);
   let h = rawHeight(x, z, w);
   const d = distRoad(x, z);
@@ -206,7 +287,7 @@ export function terrainHeight(x, z) {
   if (bay > 0) h = h + (-7 - h) * bay;
   // coastline: the island ends in sandy beaches and sea
   const mc = m + (fbm(x * 0.0008 + 7, z * 0.0008 + 3) - 0.5) * 700;
-  const e = smooth(WH - 1000, WH - 350, mc);
+  const e = smooth(MAIN - 1000, MAIN - 350, mc);
   if (e > 0) h = h + (-14 - h) * e;
-  return h;
+  return shapeSites(x, z, h);
 }

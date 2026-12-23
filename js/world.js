@@ -29,6 +29,19 @@ export function blockIndex(x, z) {
   return { i: clamp(Math.floor((x + HALF) / CELL), 0, N - 1), j: clamp(Math.floor((z + HALF) / CELL), 0, N - 1) };
 }
 export function groundHeight(x, z) { return inCity(x, z) ? (blockAt(x, z) ? 0.2 : 0) : groundAt(x, z); }
+// Wooden decks and piers: you can walk on them, boats bump into them and cars can't drive onto them.
+export const deckList = [];
+const deckGrid = new Map(), DG = 40;
+export function addDeck(x0, z0, x1, z1, y) {
+  const d = { x0, z0, x1, z1, y }; deckList.push(d);
+  for (let i = Math.floor(x0 / DG); i <= Math.floor(x1 / DG); i++) for (let j = Math.floor(z0 / DG); j <= Math.floor(z1 / DG); j++) { const k = i * 100003 + j; if (!deckGrid.has(k)) deckGrid.set(k, []); deckGrid.get(k).push(d); }
+  addCollider(x0, z0, x1, z1, y + 0.5, -4).cars = true;
+}
+export function deckAt(x, z, m = 0) {
+  const l = deckGrid.get(Math.floor(x / DG) * 100003 + Math.floor(z / DG)); if (!l) return null;
+  for (const d of l) if (x > d.x0 - m && x < d.x1 + m && z > d.z0 - m && z < d.z1 + m) return d;
+  return null;
+}
 export const nodePos = (n) => ({ x: roadC(n.i), z: roadC(n.j) });
 // ---------- districts & gang territory ----------
 export const GANGS = {
@@ -718,14 +731,14 @@ export function buildWorld(scene) {
 }
 
 // Show only chunks within view distance; small details only up close.
-export function updateWorld(cam, far) {
+export function updateWorld(cam, far, first = false) {
   const r = (CH * CELL) * 0.75;
   for (const ck of G.world.chunks) {
     const d = Math.hypot(ck.cx - cam.x, ck.cz - cam.z);
     ck.group.visible = d - r < far;
     ck.detail.visible = d - r < Math.min(far, 330);
   }
-  updateTerrain(cam, far);
+  updateTerrain(cam, far, first);
   updateScatter(cam, far);
 }
 

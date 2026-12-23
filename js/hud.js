@@ -21,7 +21,7 @@ export class HUD {
     };
     this.mm = $('minimap').getContext('2d');
     this.map = renderMapImage(2048);
-    this.wmap = renderWorldMap(2048); // the whole island (low detail); the city map is drawn on top
+    this.wmap = renderWorldMap(2560); // the whole island (low detail); the city map is drawn on top
     this.moneyShown = 0; this.bigT = 0; this.flashA = 0; this.gpsT = 0; this.route = null;
     this.starEls = [];
     for (let i = 0; i < 5; i++) { const s = document.createElement('span'); s.textContent = '★'; this.el.stars.appendChild(s); this.starEls.push(s); }
@@ -332,7 +332,7 @@ export class HUD {
     ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(size - 34, 8, 26, 26); ctx.fillStyle = '#fff'; ctx.font = 'bold 15px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('N', size - 21, 21.5);
     if (!V.legend) return;
     const items = [['#ffd23f', 'M', 'Mission'], ['#ff4040', '$', 'Store robbery'], ['#ff4040', 'B', 'Bank vault'], ['#40ff80', 'G', 'Gun shop'], ['#40ff80', 'T', 'Tools & Sports'], ['#40c0ff', 'S', 'Paint & Spray'],
-      ['#ff5050', '+', 'Hospital'], ['#4f8cff', 'P', 'Police (join)'], ['#3ccf6a', 'X', 'Gang hangout'], ['#7fd3ff', 'D', 'Car dealer'], ['#ff7ac8', 'C', 'Clothes'], ['#ffa040', 'F', 'Food & delivery'], ['#7dff8a', 'H', 'Property / home'], ['#cccccc', 'L', 'Lockup'], ['#ff4040', 'J', 'Diamond Exchange'], ['#ffd23f', '7', 'Casino'], ['#ff9a2a', 'R', 'Street races'], ['#7dff8a', '$', 'Business']];
+      ['#ff5050', '+', 'Hospital'], ['#4f8cff', 'P', 'Police (join)'], ['#3ccf6a', 'X', 'Gang hangout'], ['#7fd3ff', 'D', 'Car dealer'], ['#ff7ac8', 'C', 'Clothes'], ['#ffa040', 'F', 'Food & delivery'], ['#7fd3ff', 'A', 'Boats'], ['#ffb060', '~', 'Ferry'], ['#7dff8a', 'H', 'Property / home'], ['#cccccc', 'L', 'Lockup'], ['#ff4040', 'J', 'Diamond Exchange'], ['#ffd23f', '7', 'Casino'], ['#ff9a2a', 'R', 'Street races'], ['#7dff8a', '$', 'Business']];
     // two compact columns that fit the map size
     const colW = Math.min(size * 0.48, 190), rowH = clamp(Math.floor((size - 24) / Math.ceil(items.length / 2)), 12, 18);
     ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(6, 6, colW * 2 + 8, rowH * Math.ceil(items.length / 2) + 10);

@@ -7,11 +7,12 @@ import * as TX from './textures.js';
 import { mergeColored } from './geom.js';
 import {
   WH, SEA, TSZ, TRES, LAND, HALF, CELL, ROAD, BLOCK, roadC, inCity, terrainHeight, biome, dominant, distRoad,
-  townAt, townOfNode, cityNode, TOWNS, HIGHWAYS, ROAD_EDGES, ROAD_NODES, neighbors, fbm, hash2, smooth,
+  townAt, townOfNode, cityNode, siteAt, TOWNS, HIGHWAYS, ROAD_EDGES, ROAD_NODES, neighbors, fbm, hash2, smooth,
 } from './land.js';
 import { scatterType, addCell, dropCell } from './scatter.js';
 import { addBuilding, shellWalls, SHOPS } from './interiors.js';
-import { MB, addCollider, extraCollide, blockRect, colliders } from './world.js';
+import { buildSeaPlaces } from './islands.js';
+import { MB, addCollider, extraCollide, blockRect, colliders, deckList } from './world.js';
 
 const S = TSZ / TRES, SB = S + 3; // cells per tile side, heights row length (with a 1-cell border)
 const NT = Math.ceil((2 * WH) / TSZ);
@@ -64,7 +65,7 @@ const C = (hex) => new THREE.Color(hex);
 const PAL = {
   sand: C(0xd8c59a), wetSand: C(0xa89670), bed: C(0x6e6448), meadow: C(0x6f9a44), meadow2: C(0x86a64e), forest: C(0x3f6a2c),
   mtnGrass: C(0x5e7a45), rock: C(0x7c776e), snow: C(0xf0f3f7), desert: C(0xd9b77a), mesa: C(0xb4683f), swamp: C(0x4a5430),
-  mud: C(0x4d4632), wheat: C(0xcdb35a), crop: C(0x6f9a3a), soil: C(0x6d5236), gravel: C(0x77736a), dry: C(0xa59a5a), ash: C(0x5d584e), ash2: C(0x746a5a),
+  mud: C(0x4d4632), jungle: C(0x2f5a24), jungle2: C(0x44702c), palm: C(0xc9bd84), palm2: C(0x86a24c), wheat: C(0xcdb35a), crop: C(0x6f9a3a), soil: C(0x6d5236), gravel: C(0x77736a), dry: C(0xa59a5a), ash: C(0x5d584e), ash2: C(0x746a5a),
 };
 const _c = new THREE.Color(), _t = new THREE.Color();
 function mix(out, col, w) { out.r += col.r * w; out.g += col.g * w; out.b += col.b * w; }
@@ -82,6 +83,8 @@ function groundColor(out, x, z, h, ny) {
   }
   if (w.desert > 0) { _t.copy(PAL.desert).lerp(PAL.mesa, smooth(12, 22, h) * 0.85); mix(out, _t, w.desert); }
   if (w.swamp > 0) { _t.copy(PAL.swamp).lerp(PAL.mud, n); mix(out, _t, w.swamp); }
+  if (w.palm > 0) { _t.copy(PAL.palm).lerp(PAL.palm2, smooth(1.4, 3, h + n * 1.5)); mix(out, _t, w.palm); }
+  if (w.jungle > 0) { _t.copy(PAL.jungle).lerp(PAL.jungle2, n); mix(out, _t, w.jungle); }
   if (w.dead > 0) { _t.copy(PAL.ash).lerp(PAL.ash2, n); mix(out, _t, w.dead); }
   if (w.farm > 0) {
     const fi = Math.floor((x + 37) / 120), fj = Math.floor((z - 11) / 85), r = hash2(fi, fj);
@@ -147,6 +150,17 @@ function vegGeometry() {
     { geo: cyl(0.24, 0.34, 5.5, 7), color: 0x4f463c, pos: [-2.7, 0.28, 0], rot: [0, 0, -Math.PI / 2] },
     { geo: cyl(0.04, 0.1, 1.3, 4), color: 0x4f463c, pos: [0.6, 0.4, 0], rot: [0.7, 0, -0.5] }, { geo: cyl(0.04, 0.09, 1.1, 4), color: 0x4f463c, pos: [-0.8, 0.4, 0], rot: [-0.6, 0, -0.4] },
   ]);
+  // palm: a leaning trunk and a crown of drooping leaves; jungle tree: tall trunk, buttress roots, wide layered crown
+  const leaf = (len, wd, a, droop, y, color) => { const g = new THREE.ConeGeometry(wd, len, 3, 1, true); g.scale(1, 1, 0.22); g.translate(0, len / 2, 0); g.rotateX(Math.PI / 2 + droop); g.rotateY(a); g.translate(0.62, y, 0); return { geo: g, color }; };
+  const palmTrunk = (n) => [{ geo: cyl(0.17, 0.27, 3.4, n), color: 0x8a6f4e, rot: [0, 0, -0.06] }, { geo: cyl(0.13, 0.17, 3.2, n), color: 0x937856, pos: [0.2, 3.3, 0], rot: [0, 0, -0.14] }];
+  const palm = mergeColored([...palmTrunk(6), ...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => leaf(2.9 + (k % 3) * 0.3, 0.42, k * 0.785, k % 2 ? 0.55 : 0.15, 6.45, k % 2 ? 0x4c8a34 : 0x5d9c3e)),
+    { geo: ico(0.16), color: 0x5a4022, pos: [0.8, 6.2, 0.15] }, { geo: ico(0.16), color: 0x5a4022, pos: [0.5, 6.2, -0.15] }]);
+  const flat = (r, sx, sy) => { const g = ico(r); g.scale(sx, sy, sx); return g; };
+  const jungleTree = mergeColored([
+    { geo: cyl(0.28, 0.5, 8, 7), color: 0x57452f }, { geo: cyl(0.05, 0.3, 1.8, 3), color: 0x57452f, pos: [0.5, -0.1, 0], rot: [0, 0, 0.3] }, { geo: cyl(0.05, 0.3, 1.8, 3), color: 0x57452f, pos: [-0.4, -0.1, 0.35], rot: [-0.3, 0, -0.25] },
+    { geo: flat(3, 1.25, 0.5), color: 0x2f6a2a, pos: [0, 8.4, 0] }, { geo: flat(2.1, 1.2, 0.55), color: 0x3b7a30, pos: [1.6, 7.1, 0.8] }, { geo: flat(1.9, 1.2, 0.55), color: 0x2a5f28, pos: [-1.5, 6.7, -0.9] },
+    { geo: cyl(0.03, 0.03, 3.4, 3), color: 0x4c7a34, pos: [1.9, 3.6, 1] }, { geo: cyl(0.03, 0.03, 3, 3), color: 0x4c7a34, pos: [-1.8, 3.6, -0.6] }]);
+  const fern = mergeColored([0, 1, 2, 3, 4, 5].map((k) => { const g = new THREE.ConeGeometry(0.2, 1.3, 3, 1, true); g.scale(1, 1, 0.25); g.translate(0, 0.65, 0); g.rotateX(0.75 + (k % 2) * 0.35); g.rotateY(k * 1.047); return { geo: g, color: k % 2 ? 0x3f7d33 : 0x4f9140 }; }));
   // light versions for the distance: same outline and colours, a fraction of the triangles
   const open = (r, h, n) => new THREE.ConeGeometry(r, h, n, 1, true), oct = (r, sx = 1, sy = 1) => { const g = new THREE.OctahedronGeometry(r, 0); g.scale(sx, sy, sx); return g; };
   const far = {
@@ -155,12 +169,14 @@ function vegGeometry() {
     swampTree: [{ geo: cyl(0.25, 0.65, 5, 3), color: 0x4f4636 }, { geo: (() => { const g = ico(2.75); g.scale(1.35, 0.6, 1.3); return g; })(), color: 0x525d2e, pos: [0.25, 5.1, -0.1] }],
     dead: [{ geo: cyl(0.12, 0.3, 4.5, 3), color: 0x5b5248 }, { geo: cyl(0.05, 0.1, 2.2, 3), color: 0x5b5248, pos: [0.2, 2.8, 0], rot: [0, 0, -0.9] }, { geo: cyl(0.05, 0.1, 1.8, 3), color: 0x5b5248, pos: [-0.1, 3.4, 0], rot: [0.8, 0, 0.6] }],
     deadBig: [{ geo: cyl(0.14, 0.45, 7, 3), color: 0x4d4740 }, { geo: cyl(0.05, 0.14, 3.4, 3), color: 0x544d45, pos: [0.15, 3.4, 0], rot: [0.2, 0, -0.85] }, { geo: cyl(0.05, 0.13, 3, 3), color: 0x4d4740, pos: [-0.1, 4.2, 0], rot: [-0.3, 0, 0.9] }, { geo: cyl(0.04, 0.12, 2.8, 3), color: 0x544d45, pos: [0, 4.8, 0.1], rot: [0.9, 0, 0.1] }],
+    palmTree: [{ geo: cyl(0.14, 0.26, 6.5, 3), color: 0x8a6f4e, rot: [0, 0, -0.09] }, ...[0, 1, 2, 3, 4].map((k) => leaf(3, 0.6, k * 1.257, 0.35, 6.45, k % 2 ? 0x4c8a34 : 0x5d9c3e))],
+    jungleTree: [{ geo: cyl(0.28, 0.5, 8, 3), color: 0x57452f }, { geo: flat(3.3, 1.3, 0.55), color: 0x2f6a2a, pos: [0.1, 7.9, 0] }],
     bush: [{ geo: oct(1.05, 1.15, 0.85), color: 0x4c7a34, pos: [0, 0.6, 0] }],
     reeds: [{ geo: open(0.3, 2, 3), color: 0x74823f, pos: [0, 1, 0] }],
   };
   VEGFAR = {}; for (const k in far) VEGFAR[k] = mergeColored(far[k]);
   // [geometry, collision radius, cast shadow]
-  return { oak: [oak, 0.35, 1], pine: [pine, 0.3, 1], swampTree: [swampTree, 0.6, 1], dead: [dead, 0.3, 1], cactus: [cactus, 0.4, 1], rock: [rock, 1, 1], bush: [bush, 0, 0], reeds: [reeds, 0, 0], deadBig: [deadBig, 0.45, 1], stump: [stump, 0.5, 1], log: [log, 0.45, 1] };
+  return { oak: [oak, 0.35, 1], pine: [pine, 0.3, 1], swampTree: [swampTree, 0.6, 1], dead: [dead, 0.3, 1], cactus: [cactus, 0.4, 1], rock: [rock, 1, 1], bush: [bush, 0, 0], reeds: [reeds, 0, 0], deadBig: [deadBig, 0.45, 1], palmTree: [palm, 0.25, 1], jungleTree: [jungleTree, 0.5, 1], fern: [fern, 0, 0], stump: [stump, 0.5, 1], log: [log, 0.45, 1] };
 }
 
 // ---------- trunk / boulder collisions ----------
@@ -187,12 +203,19 @@ function collideTrunks(pos, r, y) {
 // ---------- terrain tiles ----------
 const tiles = new Map(), collidersDone = new Set();
 const WATER_BLUE = new THREE.Color(0x1f5f86), WATER_SWAMP = new THREE.Color(0x3d4a26);
-let scene = null, water = null, edgesByTile = null, nodesByTile = null, townGroups = [];
+let scene = null, water = null, waves = null, seaBed = null, edgesByTile = null, nodesByTile = null, townGroups = [];
+export const addPlace = (grp, x, z) => { scene.add(grp); townGroups.push({ grp, x, z }); };
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 
 function buildTile(ti, tj) {
   const k = tkey(ti, tj), x0 = -WH + ti * TSZ, z0 = -WH + tj * TSZ;
   const H = tileHeights(ti, tj), V = S + 1;
+  if (H.every((h) => h < -13.99)) { // open sea: one flat piece of sea bed is enough
+    seaBed = seaBed || (() => { const g = new THREE.PlaneGeometry(TSZ, TSZ); g.rotateX(-Math.PI / 2); g.translate(TSZ / 2, -14, TSZ / 2); return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: PAL.bed, roughness: 1 })); })();
+    const m = seaBed.clone(), group = new THREE.Group(); m.position.set(x0, 0, z0); group.add(m); scene.add(group);
+    const t = { k, ti, tj, x0, z0, group, sea: true }; tiles.set(k, t);
+    return t;
+  }
   const hAt = (i, j) => H[(j + 1) * SB + i + 1];
   const pos = new Float32Array(V * V * 3), nrm = new Float32Array(V * V * 3), col = new Float32Array(V * V * 3), uv = new Float32Array(V * V * 2);
   for (let j = 0; j <= S; j++) for (let i = 0; i <= S; i++) {
@@ -276,13 +299,20 @@ function growCell(ci, cj) {
     if (r0 > dens) continue;
     const w = biome(x, z), dom = dominant(w);
     // open country is mostly empty: drop most of its plants before the expensive checks
-    const thin = dom === 'forest' ? 0.68 : dom === 'dead' ? 0.62 : dom === 'swamp' ? 0.68 : 0.2;
+    const thin = dom === 'forest' ? 0.68 : dom === 'dead' ? 0.62 : dom === 'swamp' ? 0.68 : dom === 'jungle' ? 0.82 : dom === 'palm' ? 0.34 : 0.2;
     if (r0 > thin * dens) continue;
     const m = Math.max(Math.abs(x), Math.abs(z));
-    if (m < LAND + 40 || distRoad(x, z) < 13 || townAt(x, z, 14) || inYard(x, z)) continue;
+    if (m < LAND + 40 || distRoad(x, z) < 13 || townAt(x, z, 14) || siteAt(x, z, 3) || inYard(x, z)) continue;
     const y = groundAt(x, z), shore = y < SEA + 0.6;
     if (y < SEA - 0.5 && !(dom === 'swamp' && y > SEA - 0.9)) continue; // under water
-    if (dom === 'swamp') {
+    if (dom === 'palm') {
+      if (y < SEA + 0.9) continue;
+      if (p < 0.62) put('palmTree', x, z, 0.8 + r2 * 0.5, y); else if (p < 0.78) put('bush', x, z, 0.6 + r2 * 0.6, y, 1.05); else if (p < 0.83) put('rock', x, z, 0.5 + r2, y, 1.2);
+    } else if (dom === 'jungle') {
+      if (y < SEA + 0.8) continue;
+      if (y < 2) { if (p < 0.35) put('palmTree', x, z, 0.8 + r2 * 0.5, y); } else if (p < 0.56) put('jungleTree', x, z, 0.8 + r2 * 0.6, y, 0.85 + ((r2 * 13) % 1) * 0.35);
+      else if (p < 0.7) put('palmTree', x, z, 0.9 + r2 * 0.5, y); else if (p < 0.94) put('fern', x, z, 1 + r2 * 1.2, y); else put('bush', x, z, 0.8 + r2, y, 0.8);
+    } else if (dom === 'swamp') {
       if (shore && p < 0.4) put('reeds', x, z, 0.8 + r2 * 0.6, y);
       else if (p < 0.76) put('swampTree', x, z, 0.75 + r2 * 0.6, y);
       else if (p < 0.86) put('dead', x, z, 0.8 + r2 * 0.6, y);
@@ -366,7 +396,7 @@ function structures(ti, tj, x0, z0, rng, group, k) {
   const tries = 6;
   for (let n = 0, placed = 0; n < tries && placed < 2; n++) {
     const x = x0 + 60 + rng() * (TSZ - 120), z = z0 + 60 + rng() * (TSZ - 120), r = rng();
-    if (Math.max(Math.abs(x), Math.abs(z)) < LAND + 200 || townAt(x, z, 80)) continue;
+    if (Math.max(Math.abs(x), Math.abs(z)) < LAND + 200 || townAt(x, z, 80) || siteAt(x, z, 40)) continue;
     const d = distRoad(x, z);
     if (d < 30 || d > 110) continue;
     const hs = [groundAt(x - 12, z - 12), groundAt(x + 12, z - 12), groundAt(x - 12, z + 12), groundAt(x + 12, z + 12)];
@@ -418,7 +448,7 @@ function structures(ti, tj, x0, z0, rng, group, k) {
 
 function disposeTile(t) {
   scene.remove(t.group);
-  t.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+  if (!t.sea) t.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
   tiles.delete(t.k);
 }
 
@@ -456,19 +486,7 @@ function buildTowns() {
       sw.top(br.x0, br.z0 + 3, br.x0 + 3, br.z1 - 3, e, white); sw.top(br.x1 - 3, br.z0 + 3, br.x1, br.z1 - 3, e, white);
       const kind = shopAt.get((bi - i0) + ',' + (bj - j0));
       const cx = br.cx, front = br.z1 - 5;
-      const shop = (w, d, h, style, tint, txt, bg, fg, acc, type) => {
-        const x0 = cx - w / 2, x1 = cx + w / 2, z0 = front - d;
-        const b = SHOPS[type] && addBuilding({ x0, z0, x1, z1: front, base: 0.12, sink: 0.2, top: h, roof: 0.6, front: 's', kind: type, lh: 3.6, doorW: 2.2, doorH: 2.5, door: 0x2a3a48, prop });
-        if (b) shellWalls(F(style), b, tint, 32, 24); else F(style).walls(x0, 0, z0, x1, h, front, tint, 32, 24);
-        roof.top(x0, z0, x1, front, h, col(0x8a8884), 6);
-        prop.box(x0, h, z0, x1, h + 0.6, z0 + 0.3, tint.clone().multiplyScalar(0.7)); prop.box(x0, h, front - 0.3, x1, h + 0.6, front, tint.clone().multiplyScalar(0.7));
-        const fc = col(0x1c1f24);
-        if (b) { prop.box(cx - 1.25, 0, front, cx - 1.1, 2.77, front + 0.12, fc); prop.box(cx + 1.1, 0, front, cx + 1.25, 2.77, front + 0.12, fc); prop.box(cx - 1.1, 2.62, front, cx + 1.1, 2.77, front + 0.12, fc); } else prop.box(cx - 1.5, 0, front, cx + 1.5, 3, front + 0.15, fc);
-        prop.box(x0 + 1.5, 0.4, front, cx - 2.2, 2.6, front + 0.12, col(0x9fc6e0)); prop.box(cx + 2.2, 0.4, front, x1 - 1.5, 2.6, front + 0.12, col(0x9fc6e0));
-        if (!b) addCollider(x0, z0, x1, front, h + 0.6);
-        if (txt) sign(txt, cx, h - 1.3, front + 0.1, Math.min(w - 2, 4 + txt.length * 0.75), 1.8, bg, fg, acc);
-        return { x: cx, y: 0, z: front + 2.5, counter: b ? b.counter : undefined };
-      };
+      const shop = (...o) => shopFront({ F, roof, prop, sign }, cx, front, ...o);
       if (kind === 'store') { const p = shop(20, 14, 6, 'stucco', col(0xffffff), '24/7 MART', '#13803d', '#ffffff', '#ffcf20', kind); poi.stores.push({ pos: p, counter: p.counter, block: br }); G.world.parkingSpots.push({ x: cx - 17, z: front + 0.5, h: 0 }); }
       else if (kind === 'burger') { const p = shop(20, 16, 6, 'stucco', col(0xffe0c0), 'BIG BITE BURGERS', '#c62828', '#ffeb3b', '#ffeb3b', kind); poi.burgers.push(p); }
       else if (kind === 'gunshop') { const p = shop(18, 14, 6, 'brick', col(0xbfa48f), 'AMMO & ARMS', '#1b1b1b', '#ff5a1f', '#ff5a1f', kind); poi.gunshops.push(p); }
@@ -516,8 +534,23 @@ function buildTowns() {
     townGroups.push({ grp, x: T.cx, z: T.cz });
   }
 }
+// A shop front facing south at (cx, front); walk-in when the type has an inside.
+export function shopFront({ F, roof, prop, sign }, cx, front, w, d, h, style, tint, txt, bg, fg, acc, type) {
+  const col = (hex) => new THREE.Color(hex);
+  const x0 = cx - w / 2, x1 = cx + w / 2, z0 = front - d;
+  const b = SHOPS[type] && addBuilding({ x0, z0, x1, z1: front, base: 0.12, sink: 0.2, top: h, roof: 0.6, front: 's', kind: type, lh: 3.6, doorW: 2.2, doorH: 2.5, door: 0x2a3a48, prop });
+  if (b) shellWalls(F(style), b, tint, 32, 24); else F(style).walls(x0, 0, z0, x1, h, front, tint, 32, 24);
+  roof.top(x0, z0, x1, front, h, col(0x8a8884), 6);
+  prop.box(x0, h, z0, x1, h + 0.6, z0 + 0.3, tint.clone().multiplyScalar(0.7)); prop.box(x0, h, front - 0.3, x1, h + 0.6, front, tint.clone().multiplyScalar(0.7));
+  const fc = col(0x1c1f24);
+  if (b) { prop.box(cx - 1.25, 0, front, cx - 1.1, 2.77, front + 0.12, fc); prop.box(cx + 1.1, 0, front, cx + 1.25, 2.77, front + 0.12, fc); prop.box(cx - 1.1, 2.62, front, cx + 1.1, 2.77, front + 0.12, fc); } else prop.box(cx - 1.5, 0, front, cx + 1.5, 3, front + 0.15, fc);
+  prop.box(x0 + 1.5, 0.4, front, cx - 2.2, 2.6, front + 0.12, col(0x9fc6e0)); prop.box(cx + 2.2, 0.4, front, x1 - 1.5, 2.6, front + 0.12, col(0x9fc6e0));
+  if (!b) addCollider(x0, z0, x1, front, h + 0.6);
+  if (txt) sign(txt, cx, h - 1.3, front + 0.1, Math.min(w - 2, 4 + txt.length * 0.75), 1.8, bg, fg, acc);
+  return { x: cx, y: 0, z: front + 2.5, counter: b ? b.counter : undefined };
+}
 function box2(mb, x0, y0, z0, x1, y1, z1, c) { mb.box(x0, y0, z0, x1, y1, z1, c, 2); }
-function house(fac, roof, prop, x0, z0, x1, z1, floors, ridgeX, front, rng, col) {
+export function house(fac, roof, prop, x0, z0, x1, z1, floors, ridgeX, front, rng, col) {
   const base = 0.12, top = base + floors * 3;
   const tint = new THREE.Color().setHSL([0.08, 0.12, 0.55, 0.33, 0, 0.6][Math.floor(rng() * 6)], 0.25 + rng() * 0.2, 0.78 + rng() * 0.12);
   const uo = Math.floor(rng() * 8) / 8;
@@ -555,6 +588,19 @@ export function buildCountry(sc) {
   // sea / lakes / swamp water: one plane that follows the camera
   water = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600, 104, 104), new THREE.MeshStandardMaterial({ color: 0x1f5f86, roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.88 }));
   water.rotation.x = -Math.PI / 2; water.position.y = SEA; water.renderOrder = 1; scene.add(water);
+  { // ripples: a small tiling normal map that drifts (12.5 m per tile, so it stays put when the plane follows you)
+    const n = 128, wc = document.createElement('canvas'); wc.width = wc.height = n;
+    const wx = wc.getContext('2d'), im = wx.createImageData(n, n), T2 = (Math.PI * 2) / n, H = new Float32Array(n * n), rw = mulberry32(7), W = [];
+    for (let k = 0; k < 14; k++) W.push([Math.round((rw() - 0.5) * 12), Math.round((rw() - 0.5) * 12) || 1, rw() * 6.28, 0.5 + rw() * 0.5]);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) for (const [a, b, p, s] of W) H[j * n + i] += (s * Math.sin((a * i + b * j) * T2 + p)) / (1 + Math.hypot(a, b) * 0.35);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const dx = H[j * n + ((i + 1) % n)] - H[j * n + ((i + n - 1) % n)], dy = H[((j + 1) % n) * n + i] - H[((j + n - 1) % n) * n + i], o = (j * n + i) * 4;
+      im.data[o] = 128 - dx * 70; im.data[o + 1] = 128 + dy * 70; im.data[o + 2] = 235; im.data[o + 3] = 255;
+    }
+    wx.putImageData(im, 0, 0);
+    waves = new THREE.CanvasTexture(wc); waves.wrapS = waves.wrapT = THREE.RepeatWrapping; waves.repeat.set(208, 208); waves.anisotropy = 4;
+    water.material.normalMap = waves; water.material.normalScale.set(0.24, 0.24);
+  }
   // the island's edge (far out at sea)
   const E = WH - 120;
   addCollider(-E - 10, -E - 10, E + 10, -E, 200); addCollider(-E - 10, E, E + 10, E + 10, 200);
@@ -571,12 +617,14 @@ export function buildCountry(sc) {
   }
   for (const n of ROAD_NODES) if (!cityNode(n) && !townOfNode(n)) push(nodesByTile, tileOf(roadC(n.i), roadC(n.j)), n);
   buildTowns();
+  buildSeaPlaces();
   G.terrain = { tiles, trunks };
 }
 
 // Stream tiles around the camera: build the nearest missing one each frame, hide/free far ones.
 export function updateTerrain(cam, far, first = false) {
   water.position.x = Math.round(cam.x / 25) * 25; water.position.z = Math.round(cam.z / 25) * 25;
+  waves.offset.set((G.time * 0.03) % 1, (G.time * 0.021) % 1);
   // murky green water in the swamp, blue elsewhere
   const sw = inCity(cam.x, cam.z) ? 0 : biome(cam.x, cam.z).swamp;
   const swk = smooth(0.2, 0.7, sw);
@@ -612,10 +660,10 @@ export function updateTerrain(cam, far, first = false) {
 }
 
 // ---------- world map (top-down image of the island) ----------
-export function renderWorldMap(size = 2048) {
+export function renderWorldMap(size = 2560) {
   const c = document.createElement('canvas'); c.width = c.height = size;
   const x = c.getContext('2d');
-  const R = 512, small = document.createElement('canvas'); small.width = small.height = R;
+  const R = 768, small = document.createElement('canvas'); small.width = small.height = R;
   const sx = small.getContext('2d'), img = sx.createImageData(R, R), step = (2 * WH) / R;
   const hrow = new Float32Array(R);
   for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
@@ -647,5 +695,7 @@ export function renderWorldMap(size = 2048) {
     if (inCity(cc.x0, cc.z0) || cc.x1 - cc.x0 > 200 || cc.z1 - cc.z0 > 200 || cc.x1 - cc.x0 < 1 || cc.wall || cc.cars) continue;
     x.fillRect(tx(cc.x0), tx(cc.z0), Math.max(1, (cc.x1 - cc.x0) * Sc), Math.max(1, (cc.z1 - cc.z0) * Sc));
   }
+  x.fillStyle = '#9a7a52';
+  for (const d of deckList) x.fillRect(tx(d.x0), tx(d.z0), Math.max(1.5, (d.x1 - d.x0) * Sc), Math.max(1.5, (d.z1 - d.z0) * Sc));
   return { canvas: c, scale: Sc, offset: WH };
 }

@@ -150,13 +150,15 @@ function buildModel(T, color) {
   return { root, body, wheels, fronts, bodyMat, tailMat, red, blue, beam };
 }
 
-let nextId = 1;
+let nextId = 1, BoatClass = null;
+export const setBoatClass = (c) => { BoatClass = c; }; // boats.js registers itself (it extends Vehicle)
+export const makeVehicle = (type, ...a) => new (TYPES[type].boat ? BoatClass : Vehicle)(type, ...a);
 export class Vehicle {
   constructor(type, x, z, h, color) {
     this.id = nextId++;
     this.type = type; this.T = TYPES[type];
     color = color ?? this.T.color ?? pick(COLORS);
-    this.m = buildModel(this.T, color); this.root = this.m.root;
+    this.m = this.makeModel(color); this.root = this.m.root;
     G.scene.add(this.root);
     this.pos = new THREE.Vector3(x, groundHeight(x, z), z);
     this.h = h; this.vx = 0; this.vz = 0; this.av = 0;
@@ -169,6 +171,7 @@ export class Vehicle {
     this.I = (this.T.len ** 2 + this.T.wid ** 2) / 12;
     this.updateVisual(0.016);
   }
+  makeModel(color) { return buildModel(this.T, color); }
   get isPolice() { return !!this.T.police; }
   get absSpeed() { return Math.hypot(this.vx, this.vz); }
   // Collision circles along the car's length.
@@ -502,7 +505,7 @@ export function manageParked(dt) {
       s.rolled = true;
       if (s.v || Math.random() > (s.police ? 0.9 : 0.55)) continue;
       if (G.vehicles.some((v) => Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < 5)) continue;
-      const v = new Vehicle(s.police ? 'police' : pick(PARK_TYPES), s.x, s.z, s.h);
+      const v = makeVehicle(s.boat || (s.police ? 'police' : pick(PARK_TYPES)), s.x, s.z, s.h);
       v.parked = true; v.spot = s; s.v = v; G.vehicles.push(v);
     } else if (d > 240) {
       s.rolled = false;

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { G } from './state.js';
 import { keyPressed } from './input.js';
 import { mulberry32, clamp, damp } from './util.js';
-import { MB, addCollider, removeCollider, groundHeight } from './world.js';
+import { MB, addCollider, removeCollider, groundHeight, deckAt } from './world.js';
 import { spawnPed } from './peds.js';
 
 const T = 0.2;               // wall thickness
@@ -94,7 +94,10 @@ export function floorAt(x, z, y) {
   if (inStairs(b, p)) { const h = stairH(b, p.u); return h <= y + 0.7 ? h : b.base; }
   return y > up - 0.6 ? up : b.base;
 }
-export const floorHeight = (x, z, y) => floorAt(x, z, y) ?? groundHeight(x, z);
+export function floorHeight(x, z, y) {
+  const f = floorAt(x, z, y); if (f !== null) return f;
+  const d = deckAt(x, z); return d && y > d.y - 0.75 ? d.y : groundHeight(x, z);
+}
 // through the right inside door when the goal is on the other side of a room wall
 function room(b, y, p, q) {
   const r = b.part; if (!r || (y > b.base + 1.6 ? 1 : 0) !== r.lv) return null;
