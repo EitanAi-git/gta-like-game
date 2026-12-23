@@ -2,6 +2,7 @@
 // illegal street races with bets, export orders, hit contracts, the casino and businesses.
 import * as THREE from 'three';
 import { G } from './state.js';
+import { jobSpot } from './careers.js';
 import { key, keyPressed } from './input.js';
 import { Marker } from './missions.js';
 import { Vehicle, TrafficAI, TYPES } from './vehicle.js';
@@ -144,7 +145,7 @@ const HIT_JOB = {
   title: 'Hit Contract', job: true, noMult: true, reward: 0,
   intro: 'A client wants someone gone. The target has armed bodyguards. Take them out, then lose the cops to get paid.',
   start(m) {
-    const pp = G.player.worldPos(), s = randomSidewalkSpot(pp.x, pp.z, 300, 800);
+    const pp = G.player.worldPos(), s = jobSpot(pp.x, pp.z, 300, 800);
     if (!s) return m.cancel();
     const n = randInt(2, 4);
     this.reward = 5000 + n * 2500;

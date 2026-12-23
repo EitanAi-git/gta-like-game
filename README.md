@@ -112,7 +112,7 @@ The world is about 25 km across: open sea surrounds the main island, with six sm
 
 ### Interface and sound
 - Minimap with GPS route and gang territories.
-- Full map (**M**) of the main island, the sea and the other islands with place names, zoom, clickable waypoints and a legend. GPS routes follow the highways.
+- Full map (**M**) of the main island, the sea and the other islands with place names, zoom, clickable waypoints and a legend. GPS routes follow the highways, and the sea lanes between docks.
 - Synthesized sound, and saving to `localStorage`.
 
 ### Big money (high risk)
@@ -138,6 +138,13 @@ The controls are:
 - a top bar with map, phone, call car, camera and pause
 
 Graphics default to Low for speed. Play in landscape.
+
+### God mode
+Tick **God mode** in the main menu, then press **K** (or the CHEATS button on phones and in the pause menu) to open the cheats.
+- On from the start: endless money, invincible, endless ammo, no wanted level, unbreakable vehicles, super speed, super jump and top rank. You also own every weapon, vehicle, home and business.
+- Optional: one-hit kills, explosive bullets, turbo, flying, moon gravity, slow motion and a stopped clock.
+- Spawn any vehicle, teleport anywhere, set your stars, join any side, win the current mission and change the time of day.
+- Switching god mode off gives you back the money, weapons, vehicles and homes you had before. Mission progress is kept.
 
 ### Difficulty
 Choose **Easy**, **Medium** or **Hard** in Settings (main menu or pause menu):
@@ -178,6 +185,7 @@ Choose **Easy**, **Medium** or **Hard** in Settings (main menu or pause menu):
 | V | Camera distance |
 | C | Call one of your cars or boats |
 | J | Phone: contracts, tips and waypoints to heists |
+| K | Cheats (with god mode on) |
 | M | Island map (click to set a waypoint) |
 | Esc / P | Pause |
 
@@ -211,6 +219,8 @@ js/culling.js     skips people and cars that can't be seen
 js/interiors.js   walk-in houses and shops: rooms, stairs, doors, furniture
 js/islands.js     marinas, docks, island villages, lighthouse
 js/boats.js       boats, NPC and police boats, boat shop, ferry
+js/gps.js         map routes over roads and sea
+js/god.js         god mode and the cheats menu
 js/crime.js       crimes committed by NPCs, suspects and arrests
 js/textures.js    procedural canvas textures
 js/sky.js         sky dome, sun/moon, day-night cycle

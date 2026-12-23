@@ -34,6 +34,7 @@ const CONTROLS = [
   { id: 'phone', key: 'J', word: 'PHONE', code: 'KeyJ', mode: 'both', size: 40, pos: ['l', 266, 't', 26], pill: true },
   { id: 'call', key: 'C', word: 'CALL CAR', code: 'KeyC', mode: 'both', size: 40, pos: ['l', 318, 't', 26], pill: true },
   { id: 'cam', key: 'V', word: 'CAM', code: 'KeyV', mode: 'both', size: 40, pos: ['l', 370, 't', 26], pill: true },
+  { id: 'cheat', key: 'K', word: 'CHEATS', code: 'KeyK', mode: 'both', size: 40, pos: ['l', 422, 't', 26], pill: true, god: true }, // only with god mode
 ];
 const STICK = { id: 'stick', size: 140, pos: ['l', 94, 'b', 94] };
 
@@ -70,12 +71,16 @@ function placement(c) {
 }
 function layoutAll() {
   const t = cfg(), ins = safeInsets();
-  let barX = ins.l + 142; // top-bar buttons without a custom position flow left to right
+  let barX = ins.l + 142, barY = 0; // top-bar buttons without a custom position flow left to right
   for (const c of [...CONTROLS, STICK]) {
     const el = els[c.id]; if (!el) continue;
+    if (c.god) { el.style.display = G.god.on ? '' : 'none'; if (!G.god.on) continue; }
     const p = placement(c);
     const w = c.pill ? Math.max(p.size, (el.textContent.length * 9 + 22) * (p.size / 40)) : p.size;
-    if (c.pill && !(t.layout[c.id] && t.layout[c.id].fx != null)) { p.x = barX + w / 2; barX += w + 6; }
+    if (c.pill && !(t.layout[c.id] && t.layout[c.id].fx != null)) {
+      if (barX + w > innerWidth - ins.r - 150) { barX = ins.l + 142; barY += p.size + 6; } // small phones: second row
+      p.x = barX + w / 2; p.y += barY; barX += w + 6;
+    }
     el.style.width = w + 'px'; el.style.height = p.size + 'px';
     el.style.left = (p.x - w / 2) + 'px'; el.style.top = (p.y - p.size / 2) + 'px';
     el.style.fontSize = c.pill ? (p.size * 0.42) + 'px' : (p.size * ((c.key || '').length > 2 && t.labels === 'keys' ? 0.24 : 0.3)) + 'px';
