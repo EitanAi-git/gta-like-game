@@ -139,6 +139,15 @@ The controls are:
 
 Graphics default to Low for speed. Play in landscape.
 
+### Accounts
+**LOG IN / GUEST** in the main menu:
+- **Sign up** with a username and password (no email). Your progress is saved to your account and follows you to any device. A new account starts with the progress on your device.
+- **Play as guest** with just a name. You can use multiplayer, and your progress stays on that device.
+- Your save also stays on the device, so you can keep playing offline. If you played on two devices at once, the game asks which save to use.
+- There is no email, so a forgotten password can't be reset from the game.
+
+Accounts use [Supabase](https://supabase.com/). The key in `js/account.js` is the public one. The rules in `supabase/migrations/` let each player reach only their own save.
+
 ### Multiplayer (beta)
 Play with 2 to 6 players. There is no server to host: the players' browsers connect directly to each other.
 1. One player (the host) opens **MULTIPLAYER** in the main or pause menu and presses **HOST A GAME**. The game shows a 6-digit code.
@@ -226,6 +235,7 @@ js/interiors.js   walk-in houses and shops: rooms, stairs, doors, furniture
 js/islands.js     marinas, docks, island villages, lighthouse
 js/boats.js       boats, NPC and police boats, boat shop, ferry
 js/gps.js         map routes over roads and sea
+js/account.js     accounts, guest name and cloud saves
 js/net.js         multiplayer (beta): shares players, people and cars
 js/rtc.js         direct browser connections, invite and reply codes
 js/room.js        6-digit game codes (uses lib/peerjs.min.js, MIT license)
