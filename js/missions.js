@@ -327,7 +327,7 @@ export class Missions {
       if (busy) continue;
       const d = distTo(a.pos);
       if (a.kind === 'spray') {
-        if (d > 4 || !P.vehicle) continue;
+        if (d > 4 || !P.vehicle || P.vehicle.net) continue;
         const v = P.vehicle;
         if (G.wanted.stars > 0 && G.wanted.seen) { G.prompt = 'The cops can see you!'; continue; }
         G.prompt = 'Press E to respray ($100)';

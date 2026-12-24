@@ -98,7 +98,7 @@ export class Wanted {
     const had = this.stars;
     this.heat = 0; this.stars = 0; this.evadeT = 0; this.unseenT = 0; this.bustT = 0; this.reports = [];
     G.player.shotCops = false;
-    for (const p of G.peds) if (p.isCop && !p.mission && !p.dead) p.state = 'leave';
+    for (const p of G.peds) if (p.isCop && !p.mission && !p.dead && !p.net) p.state = 'leave';
     if (evaded && had) G.hud.notify('You lost the cops!', '#9fd0ff');
   }
   copsSee(pp) {
@@ -136,7 +136,7 @@ export class Wanted {
     // dispatch
     let cars = 0, foot = 0;
     for (const v of G.vehicles) if (v.ai instanceof PoliceAI && !v.dead) cars++;
-    for (const p of G.peds) if (p.isCop && !p.dead && !p.removed) foot++;
+    for (const p of G.peds) if (p.isCop && !p.dead && !p.removed && !p.net) foot++;
     const k = diff().copCount, wantCars = Math.max(1, Math.round([0, 1, 2, 3, 4, 6][this.stars] * k)), wantFoot = Math.max(1, Math.round([0, 2, 4, 6, 9, 12][this.stars] * k));
     const sea = atSea(pp); policeBoats(dt, pp, sea);
     // convert nearby patrol cars into pursuers
@@ -162,7 +162,7 @@ export class Wanted {
     const onFoot = !P.vehicle, slow = onFoot || P.vehicle.absSpeed < 1.5;
     let near = false;
     for (const p of G.peds) {
-      if (!p.isCop || p.dead || p.removed || p.state === 'ragdoll' || p.state === 'getup' || p.state === 'board') continue;
+      if (!p.isCop || p.net || p.dead || p.removed || p.state === 'ragdoll' || p.state === 'getup' || p.state === 'board') continue;
       if (Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z) < (onFoot ? 1.9 : P.vehicle.T.wid / 2 + 1.6)) { near = true; break; }
     }
     if (!near) for (const v of G.vehicles) if (v.ai instanceof PoliceBoatAI && !v.dead && v.pos.distanceTo(pp) < v.T.len / 2 + (onFoot ? 0 : P.vehicle.T.wid / 2) + 4.5) { near = true; break; }

@@ -228,7 +228,7 @@ export class Careers {
   spawnOwned(entry, spot) {
     for (const v of G.vehicles) if (v.ownedId === entry.id && !v.removed && v.driver !== 'player') v.remove();
     G.vehicles = G.vehicles.filter((v) => !v.removed);
-    for (const v of G.vehicles) if (!v.owned && v.driver !== 'player' && Math.hypot(v.pos.x - spot.x, v.pos.z - spot.z) < 5) { v.remove(); }
+    for (const v of G.vehicles) if (!v.owned && !v.net && v.driver !== 'player' && Math.hypot(v.pos.x - spot.x, v.pos.z - spot.z) < 5) { v.remove(); }
     G.vehicles = G.vehicles.filter((v) => !v.removed);
     const v = makeVehicle(entry.type, spot.x, spot.z, spot.h, entry.color);
     v.owned = true; v.ownedId = entry.id; v.parked = true;
@@ -296,7 +296,7 @@ export class Careers {
       } else if (!(C.faction === 'police' && C.onDuty)) this.mugPrompt();
     }
     // taxi shift
-    if (P.vehicle && P.vehicle.type === 'taxi' && !G.missions.active && !G.prompt) {
+    if (P.vehicle && !P.vehicle.net && P.vehicle.type === 'taxi' && !G.missions.active && !G.prompt) {
       G.prompt = 'Press E to start a taxi shift';
       if (keyPressed('KeyE')) G.missions.startJob(TAXI_JOB);
     }
@@ -314,7 +314,7 @@ export class Careers {
     const P = G.player;
     let best = null, bd = 1.9;
     for (const p of G.peds) {
-      if (p.kind !== 'civ' || p.dead || p.removed || p.mission || p.money <= 0) continue;
+      if (p.kind !== 'civ' || p.net || p.dead || p.removed || p.mission || p.money <= 0) continue;
       if (!['walk', 'idle', 'flee'].includes(p.state)) continue;
       const d = p.pos.distanceTo(P.pos); if (d < bd) { bd = d; best = p; }
     }

@@ -92,10 +92,10 @@ export class Player {
     const cam = G.camera; cam.getWorldDirection(_d);
     if (w.melee) {
       if (this.vehicle) return;
-      this.char.punch(!!w.swing); this.cool = w.rate; this.h = G.cam.yaw;
+      this.char.punch(!!w.swing); this.cool = w.rate; this.h = G.cam.yaw; if (G.net) G.net.punch(!!w.swing);
       const fx = Math.sin(this.h), fz = Math.cos(this.h);
       for (const p of G.peds) {
-        if (p.dead || p.removed) continue;
+        if (p.dead || p.removed || p.inCar) continue;
         const dx = p.pos.x - this.pos.x, dz = p.pos.z - this.pos.z, d = Math.hypot(dx, dz);
         if (d < w.reach && (dx * fx + dz * fz) / (d || 1) > 0.5) {
           const knock = Math.random() < (w.knock || 0.2);
@@ -138,6 +138,7 @@ export class Player {
         const dir = _d.clone().add(new THREE.Vector3((Math.random() - 0.5) * s * 2, (Math.random() - 0.5) * s * 2, (Math.random() - 0.5) * s * 2)).normalize();
         const hit = raycast(o, dir, w.range, { minT, ignoreVehicle: this.vehicle });
         tracer(muzzle, hit.point);
+        if (k === 0 && G.net) G.net.shot(muzzle, hit.point, this.cur);
         applyHit(hit, w.dmg, dir, 'player');
         if (k === 0 && cheat('boom') && hit.type) explosion(hit.point.clone(), 5, 'player', this.vehicle);
       }
@@ -170,7 +171,11 @@ export class Player {
     }
     if (!best) return false;
     const v = best;
+    if (v.net && !v.dead && v.absSpeed <= 9) return G.net.enter(v);
     if (v.absSpeed > 9 || v.locked) { if (v.locked) G.hud.notify('This car is on display - buy it inside', '#ffcc66'); return false; }
+    return this.enterVehicle(v);
+  }
+  enterVehicle(v) {
     if (v.driver === 'npc' || v.driver === 'cop') {
       const left = { x: Math.cos(v.h), z: -Math.sin(v.h) };
       const dx = v.pos.x + left.x * (v.T.wid / 2 + 0.8), dz = v.pos.z + left.z * (v.T.wid / 2 + 0.8);
@@ -209,7 +214,7 @@ export class Player {
     this.pos.set(placed.x, dk ? dk.y : Math.max(groundHeight(placed.x, placed.z), SEA - 1.3), placed.z);
     this.char.root.rotation.set(0, this.h, 0); this.char.legL.rotation.x = this.char.legR.rotation.x = 0;
     this.h = v.h; this.vx = v.vx * 0.3; this.vz = v.vz * 0.3;
-    v.driver = null; v.ctrl.throttle = 0; v.ctrl.steer = 0; v.ctrl.handbrake = true;
+    if (!v.net) { v.driver = null; v.ctrl.throttle = 0; v.ctrl.steer = 0; v.ctrl.handbrake = true; }
     this.vehicle = null; this.char.root.visible = true;
     G.audio && G.audio.door();
   }
@@ -247,6 +252,11 @@ export class Player {
   updateDriving(dt) {
     const v = this.vehicle;
     if (v.dead) { this.exitVehicle(true); return; }
+    if (v.net) { // passenger in another player's vehicle
+      if (keyPressed('KeyF') || keyPressed('Enter')) this.exitVehicle();
+      if (this.vehicle) { this.pos.copy(v.pos); this.h = v.h; this.moveSpeed = v.absSpeed; if (!v.T.boat) this.char.root.position.copy(v.pos); }
+      return;
+    }
     const c = v.ctrl;
     c.throttle = (key('KeyW') || key('ArrowUp') ? 1 : 0) - (key('KeyS') || key('ArrowDown') ? 1 : 0);
     c.steer = (key('KeyA') || key('ArrowLeft') ? 1 : 0) - (key('KeyD') || key('ArrowRight') ? 1 : 0);
@@ -337,9 +347,12 @@ export class Player {
       if (Math.abs(lo.lx) >= hw || Math.abs(lo.lz) >= hl) continue;
       const sp = v.absSpeed;
       if (sp > 5 && v.driver !== 'player') {
-        this.takeDamage(Math.min(70, sp * 3), 'npc');
-        this.knockdown(v.pos, Math.min(1, sp / 15));
-        this.vx += v.vx * 0.8; this.vz += v.vz * 0.8;
+        if (v.driver !== 'remote' || G.net.pvp) {
+          if (v.driver === 'remote') G.net.lastHit = { id: v.net.peer.id, t: performance.now() / 1000 };
+          this.takeDamage(Math.min(70, sp * 3), 'npc');
+          this.knockdown(v.pos, Math.min(1, sp / 15));
+          this.vx += v.vx * 0.8; this.vz += v.vz * 0.8;
+        }
       }
       const s = Math.sin(v.h), c = Math.cos(v.h), px = hw - Math.abs(lo.lx), pz = hl - Math.abs(lo.lz);
       let nlx = 0, nlz = 0;

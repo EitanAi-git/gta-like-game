@@ -21,7 +21,7 @@ export const CRIME_TYPES = {
 const MAX = 2;
 const onDuty = () => G.career.faction === 'police' && G.career.onDuty;
 const alive = (p) => p && !p.dead && !p.removed;
-const free = (p) => alive(p) && p.kind === 'civ' && !p.mission && !p.offender && p.state === 'walk';
+const free = (p) => alive(p) && !p.net && p.kind === 'civ' && !p.mission && !p.offender && p.state === 'walk';
 
 export class Crimes {
   constructor() { this.list = []; this.nextT = rand(25, 45); this.nextId = 1; this.escort = null; this.cuffT = 0; this.log = []; }
@@ -226,7 +226,7 @@ export class Crimes {
     if (P.vehicle || G.prompt) return;
     // tackle someone who is committing a crime or running from one
     let best = null, bd = 2.1;
-    for (const p of G.peds) if (alive(p) && p.offender && !p.cuffed && !p.subdued && p.state !== 'ragdoll') { const d = p.pos.distanceTo(pp); if (d < bd) { bd = d; best = p; } }
+    for (const p of G.peds) if (alive(p) && !p.net && p.offender && !p.cuffed && !p.subdued && p.state !== 'ragdoll') { const d = p.pos.distanceTo(pp); if (d < bd) { bd = d; best = p; } }
     if (best) {
       G.prompt = 'Press E to tackle the suspect';
       if (keyPressed('KeyE')) {

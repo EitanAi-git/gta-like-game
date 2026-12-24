@@ -140,6 +140,7 @@ export class Boat extends Vehicle {
   }
   depthAt(off) { return SEA - groundHeight(this.pos.x + Math.sin(this.h) * off, this.pos.z + Math.cos(this.h) * off); }
   physics(dt) {
+    if (this.net) return;
     const T = this.T, c = this.ctrl, fx = Math.sin(this.h), fz = Math.cos(this.h), rx = -fz, rz = fx;
     let vF = this.vx * fx + this.vz * fz, vR = this.vx * rx + this.vz * rz;
     const on = !this.dead && !this.burning && !!this.driver, dry = clamp(1 - (this.under ?? 9) / T.draft, 0, 1), thr = on ? c.throttle * (c.throttle > 0 ? 1 - dry * 0.85 : 1 - dry * 0.3) : 0, k = this.driver === 'cop' ? this.speedK : this.driver === 'player' && cheat('turbo') ? 1.7 : 1;
@@ -214,19 +215,23 @@ export class Boat extends Vehicle {
 }
 setBoatClass(Boat);
 export const makeBoat = (type, x, z, h, color) => { const v = new Boat(type, x, z, h, color); G.vehicles.push(v); return v; };
-function poseAtHelm(v, ch, dt) {
-  const s = v.T.seat, r = ch.root;
+function poseAtHelm(v, ch, dt, side = 0) {
+  const s = [v.T.seat[0] - side, v.T.seat[1], v.T.seat[2]], r = ch.root;
   ch.animate(dt, 0, true, true);
   if (v.T.sit) { ch.legL.rotation.x = ch.legR.rotation.x = -1.35; r.position.set(s[0], s[1] - 0.68, s[2]); } else r.position.set(s[0], s[1], s[2]);
   ch.armL.rotation.set(-1.05, 0, -0.2); ch.armR.rotation.set(-1.05, 0, 0.2);
   ch.torso.rotation.x = 0; r.rotation.set(0, 0, 0);
 }
+// side: how far beside the driver (a passenger)
+export function seatChar(v, ch, dt, side = 0) {
+  const r = ch.root; poseAtHelm(v, ch, dt, side);
+  v.root.updateMatrixWorld(true); r.updateMatrix(); r.matrix.premultiply(v.m.body.matrixWorld); r.matrix.decompose(r.position, r.quaternion, r.scale);
+}
 // Show the player at the helm instead of hiding them like in a car.
 export function seatPlayer(P, dt) {
   const v = P.vehicle, r = P.char.root; if (!v || !v.T.boat) return;
   P.char.setWeapon(null); P.char.setDead(false);
-  poseAtHelm(v, P.char, dt);
-  v.root.updateMatrixWorld(true); r.updateMatrix(); r.matrix.premultiply(v.m.body.matrixWorld); r.matrix.decompose(r.position, r.quaternion, r.scale);
+  seatChar(v, P.char, dt, v.net ? 0.8 : 0);
   r.visible = !P.dead && G.cam.dist > 1.2;
 }
 
