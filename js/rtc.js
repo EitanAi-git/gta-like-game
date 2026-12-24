@@ -3,7 +3,7 @@
 // needs to find and check the other one, packed into about 130 characters.
 
 // Public address lookup: tells a browser its own internet address. No game data goes through it.
-const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+export const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 const INVITE = 1, REPLY = 2;
 
 // ---------- codes ----------
@@ -63,18 +63,19 @@ export function unpack(text) {
 
 // ---------- one connection ----------
 export class Link {
-  constructor() {
-    this.pc = new RTCPeerConnection({ iceServers: ICE });
+  constructor(conn = null) { // conn: a PeerJS connection to build on (6-digit codes)
+    this.conn = conn; this.pc = conn ? conn.peerConnection : new RTCPeerConnection({ iceServers: ICE }); this.fail = () => this.close();
     this.open = this.closed = false; this.onopen = this.onmessage = this.onclose = () => {};
     // events must all arrive, in order; positions are sent so often that a lost one doesn't matter
-    this.ev = this.pc.createDataChannel('events', { negotiated: true, id: 0 });
-    this.pos = this.pc.createDataChannel('positions', { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
+    this.ev = this.pc.createDataChannel('events', { negotiated: true, id: conn ? 20 : 0 });
+    this.pos = this.pc.createDataChannel('positions', { negotiated: true, id: conn ? 21 : 1, ordered: false, maxRetransmits: 0 });
     for (const c of [this.ev, this.pos]) {
       c.onopen = () => { if (!this.open && this.ev.readyState === 'open' && this.pos.readyState === 'open') { this.open = true; this.onopen(); } };
       c.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (Array.isArray(m)) this.onmessage(m); };
       c.onclose = () => this.close();
     }
-    this.pc.onconnectionstatechange = () => { const s = this.pc.connectionState; if (s === 'closed' || (s === 'failed' && this.open)) this.close(); };
+    if (conn) { conn.on('close', () => this.close()); conn.on('error', () => this.close()); }
+    this.pc.addEventListener('connectionstatechange', () => { const s = this.pc.connectionState; if (s === 'closed' || (s === 'failed' && this.open)) this.close(); });
   }
   send(m, fast = false) {
     const c = fast ? this.pos : this.ev;
@@ -84,7 +85,8 @@ export class Link {
   close() {
     if (this.closed) return;
     this.closed = true; clearInterval(this.retry);
-    try { this.pc.close(); } catch (e) { /* already closed */ }
+    try { if (this.conn) this.conn.close(); else this.pc.close(); } catch (e) { /* already closed */ }
+    if (this.after) this.after();
     this.onclose(this.open);
   }
   gathered() { // wait until the browser knows its addresses (at most 4 seconds)
