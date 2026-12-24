@@ -157,7 +157,8 @@ export class Vehicle {
   constructor(type, x, z, h, color) {
     this.id = nextId++;
     this.type = type; this.T = TYPES[type];
-    color = color ?? this.T.color ?? pick(COLORS);
+    color = color ?? this.T.color ?? pick(COLORS); this.color = color;
+    this.net = null; // set when another player's game runs this vehicle (js/net.js)
     this.m = this.makeModel(color); this.root = this.m.root;
     G.scene.add(this.root);
     this.pos = new THREE.Vector3(x, groundHeight(x, z), z);
@@ -187,6 +188,7 @@ export class Vehicle {
     return { lx: dx * c - dz * s, lz: dx * s + dz * c };
   }
   physics(dt) {
+    if (this.net) return;
     const T = this.T, c = this.ctrl;
     const fx = Math.sin(this.h), fz = Math.cos(this.h), rx = -fz, rz = fx;
     let vF = this.vx * fx + this.vz * fz, vR = this.vx * rx + this.vz * rz;
@@ -238,6 +240,7 @@ export class Vehicle {
     this.pos.y = damp(this.pos.y, gh, 14, dt);
   }
   collideStatic() {
+    if (this.net) return;
     const fx = Math.sin(this.h), fz = Math.cos(this.h), r = this.T.wid / 2;
     for (const off of this.circleOffsets()) {
       const p = { x: this.pos.x + fx * off, z: this.pos.z + fz * off }, ox = p.x, oz = p.z;
@@ -269,21 +272,24 @@ export class Vehicle {
   damage(amount, src, ram = null) {
     if (this.dead || (this.driver === 'player' && cheat('car'))) return;
     if (src === 'player' && ram === null && cheat('onehit')) amount = Math.max(amount, 5000);
-    this.health -= amount;
+    if (!this.net) this.health -= amount;
     if (src === 'player' && this.isPolice) { if (ram !== null) G.wanted.copRam(ram, this); else if (amount > 15) crime('copcar', this.pos); }
+    if (this.net) { if (ram === null) G.net.hitCar(this, amount, src); return; } // crashes are worked out by the game that runs it
     if (this.ai && this.ai.onHit && src === 'player') this.ai.onHit('player');
     if (this.health <= 0 && !this.burning) { this.burning = true; this.burnT = 4 + Math.random() * 2; this.lastSrc = src; }
     if (amount > 600) this.explode(src);
   }
-  explode(src = this.lastSrc) {
-    if (this.dead || (this.driver === 'player' && cheat('car'))) return;
-    this.dead = true; this.burning = false; this.health = 0; this.deadT = 0;
+  scorch() {
+    this.dead = true; this.burning = false; this.health = 0; this.deadT = 0; this.siren = false; this.ai = null;
     this.m.bodyMat.color.set(0x202020); this.m.bodyMat.metalness = 0; this.m.bodyMat.roughness = 1;
     this.m.tailMat.emissiveIntensity = 0;
     if (this.m.red) { this.m.red.emissiveIntensity = 0; this.m.blue.emissiveIntensity = 0; }
-    this.siren = false; this.ai = null;
+  }
+  explode(src = this.lastSrc) {
+    if (this.net || this.dead || (this.driver === 'player' && cheat('car'))) return;
+    this.scorch();
     this.vx += (Math.random() - 0.5) * 3; this.vz += (Math.random() - 0.5) * 3;
-    explosion(this.pos.clone().setY(this.pos.y + 0.8), 9, src === 'player' ? 'player' : 'npc', this);
+    explosion(this.pos.clone().setY(this.pos.y + 0.8), 9, src === 'player' || src === 'peer' ? src : 'npc', this);
     if (src === 'player' && this.isPolice) crime('copcarDestroyed', this.pos);
   }
   updateVisual(dt) {
@@ -330,6 +336,7 @@ export class Vehicle {
     }
   }
   update(dt) {
+    if (this.net) { G.net && G.net.stepVehicle(this, dt); return; }
     if (this.ai && !this.dead) this.ai.update(dt);
     if (this.burning) { this.burnT -= dt; if (this.burnT <= 0) this.explode(); }
     if (this.dead) this.deadT += dt;
@@ -416,11 +423,12 @@ export class TrafficAI {
 
 // ----- vehicle-vehicle collisions -----
 function collidePair(a, b) {
+  if (a.net && b.net) return;
   const reach = (a.T.len + b.T.len) / 2 + 0.5;
   const dx0 = a.pos.x - b.pos.x, dz0 = a.pos.z - b.pos.z;
   if (dx0 * dx0 + dz0 * dz0 > reach * reach) return;
   const afx = Math.sin(a.h), afz = Math.cos(a.h), bfx = Math.sin(b.h), bfz = Math.cos(b.h);
-  const ra = a.T.wid / 2, rb = b.T.wid / 2, ma = a.dead ? a.T.mass * 2 : a.T.mass, mb = b.dead ? b.T.mass * 2 : b.T.mass;
+  const ra = a.T.wid / 2, rb = b.T.wid / 2, ma = a.net ? 1e9 : a.dead ? a.T.mass * 2 : a.T.mass, mb = b.net ? 1e9 : b.dead ? b.T.mass * 2 : b.T.mass; // only our own cars get pushed
   for (const oa of a.circleOffsets()) for (const ob of b.circleOffsets()) {
     const ax = a.pos.x + afx * oa, az = a.pos.z + afz * oa, bx = b.pos.x + bfx * ob, bz = b.pos.z + bfz * ob;
     const dx = ax - bx, dz = az - bz, d2 = dx * dx + dz * dz, rs = ra + rb;
@@ -463,6 +471,7 @@ export function manageTraffic(dt) {
   let count = 0;
   for (const v of G.vehicles) {
     const d = Math.hypot(v.pos.x - P.x, v.pos.z - P.z);
+    if (v.net) { if (d < 210 && (v.driver === 'npc' || v.driver === 'cop')) count++; continue; }
     if (v.ai instanceof TrafficAI && (v.driver === 'npc' || v.driver === 'cop')) { count++; if (d > 240 && !(v.armored && !v.armored.done)) v.remove(); }
     else if (v.dead && v.deadT > 20 && d > 60) v.remove();
     else if (!v.driver && !v.parked && !v.mission && !v.owned && d > 260) v.remove();
@@ -504,6 +513,7 @@ export function manageParked(dt) {
     if (d < 170) {
       if (s.rolled) continue;
       s.rolled = true;
+      if (G.net && G.net.spotTaken(s, 200)) continue;
       if (s.v || Math.random() > (s.police ? 0.9 : 0.55)) continue;
       if (G.vehicles.some((v) => Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < 5)) continue;
       const v = makeVehicle(s.boat || (s.police ? 'police' : pick(PARK_TYPES)), s.x, s.z, s.h);

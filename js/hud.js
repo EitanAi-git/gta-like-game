@@ -18,7 +18,7 @@ export class HUD {
       progress: $('progress'), progressFill: $('progressFill'), progressLabel: $('progressLabel'),
       speedo: $('speedo'), speed: $('speed'), carName: $('carName'), crosshair: $('crosshair'),
       big: $('bigMsg'), bigTitle: $('bigTitle'), bigSub: $('bigSub'), flash: $('damageFlash'), fps: $('fps'),
-      bigMap: $('bigMap'), shop: $('shop'), shopItems: $('shopItems'), reload: $('reloadTxt'), career: $('career'),
+      bigMap: $('bigMap'), shop: $('shop'), shopItems: $('shopItems'), reload: $('reloadTxt'), career: $('career'), net: $('netInfo'),
     };
     this.mm = $('minimap').getContext('2d');
     this.map = renderMapImage(2048);
@@ -149,6 +149,7 @@ export class HUD {
     this.starEls.forEach((s, i) => { s.className = i < W.stars ? (on ? 'on' : 'on dim') : ''; });
     el.stars.classList.toggle('visible', W.stars > 0);
     if (G.careers) { el.career.textContent = G.careers.label(); el.career.style.color = G.careers.labelColor(); }
+    const N = G.net, ms = N && N.ping(); el.net.textContent = N ? `BETA · ${N.count} PLAYERS${ms === null ? '' : ` · ${ms} ms`}` : '';
     // bars
     el.hp.style.width = clamp(P.health, 0, 100) + '%';
     el.hp.classList.toggle('low', P.health < 30);
@@ -203,6 +204,7 @@ export class HUD {
     }
     if (G.heli && !G.heli.dead) out.push({ x: G.heli.pos.x, z: G.heli.pos.z, color: flash ? '#ff3030' : '#3060ff', dot: 5 });
     if (G.waypoint) out.push({ x: G.waypoint.x, z: G.waypoint.z, color: '#d040ff', icon: 'W', edge: true });
+    if (G.net) out.push(...G.net.blips());
     const poi = G.world.poi;
     for (const h of poi.hospitals) out.push({ x: h.pos.x, z: h.pos.z, color: '#ff5050', icon: '+' });
     out.push({ x: poi.garage.x, z: poi.garage.z, color: '#cccccc', icon: 'L' });

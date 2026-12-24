@@ -146,6 +146,20 @@ Tick **God mode** in the main menu, then press **K** (or the CHEATS button on ph
 - Spawn any vehicle, teleport anywhere, set your stars, join any side, win the current mission and change the time of day.
 - Switching god mode off gives you back the money, weapons, vehicles and homes you had before. Mission progress is kept.
 
+### Multiplayer (beta)
+Play with 2 to 6 players. It needs nothing except the hosted page: the players' browsers connect directly to each other.
+1. One player (the host) opens **MULTIPLAYER** in the main or pause menu, presses **INVITE A FRIEND** and sends the link to one friend.
+2. The friend opens the link, presses **JOIN** and sends the reply code back.
+3. The host pastes the reply and presses **CONNECT**. Use **INVITE ANOTHER** for the next friend.
+
+- You share the same streets, people, cars, explosions and time of day. You can ride in each other's cars, and press **GO TO** in the multiplayer menu to join someone.
+- Everyone keeps their own money, missions, wanted level and save. The host chooses whether players can hurt each other.
+- The world keeps running while you're in a menu. If the host leaves, the game carries on as single player for everyone else.
+- The host's device passes everything on, so a computer with good Wi-Fi should host. Everyone needs the same game version.
+- An invite contains your internet address: only send it to people you trust. Public STUN servers (Google, Cloudflare) tell each browser its own address; no game data goes through them.
+- Some school, work and mobile networks block direct connections.
+- Not shared yet: police helicopters, shop clerks, and arresting a suspect from a friend's game.
+
 ### Difficulty
 Choose **Easy**, **Medium** or **Hard** in Settings (main menu or pause menu):
 
@@ -221,6 +235,9 @@ js/islands.js     marinas, docks, island villages, lighthouse
 js/boats.js       boats, NPC and police boats, boat shop, ferry
 js/gps.js         map routes over roads and sea
 js/god.js         god mode and the cheats menu
+js/net.js         multiplayer (beta): shares players, people and cars
+js/rtc.js         direct browser connections, invite and reply codes
+js/netui.js       multiplayer menu
 js/crime.js       crimes committed by NPCs, suspects and arrests
 js/textures.js    procedural canvas textures
 js/sky.js         sky dome, sun/moon, day-night cycle

@@ -47,7 +47,9 @@ export class Ped {
     this.gang = opts.gang || null;
     let look = { ...randomLook(), ...(LOOK[kind] || {}) };
     if (kind === 'gang' && this.gang) { const g = GANGS[this.gang]; look = { ...look, shirt: g.color, cap: new THREE.Color(g.color).multiplyScalar(0.55).getHex() }; }
-    this.char = new Character({ ...look, ...(opts.look || {}) });
+    this.look = { ...look, ...(opts.look || {}) };
+    this.char = new Character(this.look);
+    this.net = null; // set when another player's game runs this person (js/net.js)
     G.scene.add(this.char.root);
     this.pos = new THREE.Vector3(x, groundHeight(x, z), z);
     this.home = this.pos.clone();
@@ -95,18 +97,21 @@ export class Ped {
     this.walkTo = cornerPos(this.bi, this.bj, this.corner);
   }
   flee(from, t = rand(7, 12)) {
+    if (this.net) return;
     if (this.dead || this.state === 'ragdoll' || this.state === 'getup' || this.state === 'stunned') return;
     if (this.kind !== 'civ' && this.kind !== 'target' && this.kind !== 'crim') return;
     this.state = 'flee'; this.stateT = t; this.fleeFrom = new THREE.Vector3(from.x, 0, from.z);
     if (Math.random() < 0.3) G.audio && G.audio.scream(this.pos);
   }
   scare(from) {
+    if (this.net) return;
     if (this.dead || this.cuffed || this.state === 'scripted' || this.state === 'stunned' || this.state === 'handsup' || this.state === 'waiting') return;
     if (this.kind === 'civ' && this.state !== 'fight') this.flee(from);
     else if (this.kind === 'gang' || this.kind === 'guard' || this.kind === 'crim') { if (!this.target) this.state = 'combat'; }
   }
   // hands up when threatened with a gun
   surrender(t = 6) {
+    if (this.net) { if (!this.isPlayer) G.net.ask('p', this); return false; } // ours in a moment
     if (this.dead || this.state === 'ragdoll' || this.state === 'stunned' || this.state === 'getup') return false;
     if (this.kind !== 'civ' && this.kind !== 'crim') return false;
     if (this.cuffed) return false;
@@ -116,6 +121,7 @@ export class Ped {
     return true;
   }
   stun(kind, t, src) {
+    if (this.net) { G.net.stunPed(this, kind, t, src); return; }
     if (this.dead || this.cuffed) return;
     if (src === 'player') this.crimeFromPlayer(false);
     this.stunKind = kind; this.state = 'stunned'; this.stateT = t; this.speed = 0;
@@ -130,6 +136,7 @@ export class Ped {
     if (this.kind !== 'civ') this.aggro = true;
   }
   takeDamage(dmg, src, dir, opts = {}) {
+    if (this.net) { G.net.hitPed(this, dmg, src, opts); return; }
     if (this.dead) return;
     if (src === 'player' && cheat('onehit')) dmg = 9999;
     this.health -= dmg;
@@ -148,7 +155,7 @@ export class Ped {
     if (this.state === 'stunned' || this.state === 'handsup') this.state = 'idle';
     if (this.kind === 'civ') {
       if (this.tough && src === 'player' && !opts.explosion) { this.state = 'fight'; this.aggro = true; }
-      else this.flee(G.player.worldPos());
+      else this.flee(opts.by ? opts.by.pos : G.player.worldPos());
     } else if (this.kind === 'target' && this.aggro) this.flee(G.player.worldPos(), 999);
     else if (!this.isCop || G.wanted.stars > 0 || this.aggro) this.state = 'combat';
   }
@@ -156,10 +163,11 @@ export class Ped {
     if (this.dead) return;
     this.dead = true; this.state = 'dead'; this.deadT = 0; this.health = 0;
     this.char.setDead(true);
-    if (this.money > 0 && Math.random() < 0.7) spawnPickup('cash', this.pos.x + 0.5, this.pos.z, this.money, { ttl: 40, y: this.pos.y });
+    const drop = this.looter !== undefined && G.net ? (...a) => G.net.loot(this.looter, ...a) : spawnPickup; // whoever did it gets the money
+    if (this.money > 0 && Math.random() < 0.7) drop('cash', this.pos.x + 0.5, this.pos.z, this.money, { ttl: 40, y: this.pos.y });
     if ((this.isCop || this.kind === 'guard' || this.kind === 'gang' || this.kind === 'crim') && this.weapon !== 'fists' && Math.random() < 0.5) {
       const w = this.weapon === 'smg' ? 'smg' : this.weapon === 'bat' ? 'bat' : this.weapon === 'knife' ? 'knife' : 'pistol';
-      spawnPickup('ammo', this.pos.x - 0.5, this.pos.z, w === 'smg' ? 30 : 12, { ttl: 40, weapon: w, y: this.pos.y });
+      drop('ammo', this.pos.x - 0.5, this.pos.z, w === 'smg' ? 30 : 12, { ttl: 40, weapon: w, y: this.pos.y });
     }
   }
   // ty: height of the goal, so people use stairs. Returns the straight distance to the goal.
@@ -201,6 +209,10 @@ export class Ped {
     let best = null, bd = 32;
     if (this.hostileToPlayer()) { best = 'player'; bd = this.pos.distanceTo(G.player.worldPos()); }
     if (this.kind === 'civ' || this.kind === 'target') return best;
+    if (this.foe) { // another player attacked them
+      const d = this.pos.distanceTo(this.foe.pos);
+      if (this.foe.dead || this.foe.removed || d > 70) this.foe = null; else if (!best || d < bd) { best = this.foe; bd = d; }
+    }
     for (const o of G.peds) {
       if (!this.hostileToPed(o)) continue;
       const d = this.pos.distanceTo(o.pos);
@@ -209,6 +221,7 @@ export class Ped {
     return best;
   }
   update(dt) {
+    if (this.net) { G.net && G.net.stepPed(this, dt); return; }
     this.stateT -= dt;
     const P = G.player, pp = P.worldPos();
     // periodically re-evaluate who to fight
@@ -426,10 +439,10 @@ export function updatePeds(dt) {
 
   // vehicles hitting people
   for (const v of G.vehicles) {
-    if (v.removed) continue;
+    if (v.removed || v.driver === 'remote') continue; // another player's car: their game decides who it hits
     const sp = v.absSpeed, reach = v.T.len / 2 + 1;
     for (const p of G.peds) {
-      if (p.removed || p.dead || p.state === 'ragdoll') continue;
+      if (p.removed || p.dead || p.state === 'ragdoll' || (p.net && (v.driver !== 'player' || p.inCar))) continue;
       if (Math.abs(p.pos.x - v.pos.x) > reach || Math.abs(p.pos.z - v.pos.z) > reach) continue;
       const l = v.toLocal(p.pos.x, p.pos.z), hw = v.T.wid / 2 + 0.3, hl = v.T.len / 2 + 0.3;
       if (Math.abs(l.lx) >= hw || Math.abs(l.lz) >= hl) continue;
@@ -458,6 +471,7 @@ export function updatePeds(dt) {
   for (const p of G.peds) {
     if (p.removed) continue;
     const d = Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z);
+    if (p.net) { if (d < 130) { if (p.kind === 'civ') civs++; else if (p.kind === 'gang') gangs++; } continue; }
     if (p.kind === 'civ' && !p.mission) { civs++; if (d > 150) p.remove(); }
     if (p.kind === 'gang' && !p.mission) { gangs++; if (d > 170) p.remove(); }
     if (p.dead && (p.deadT > 45 || (p.deadT > 8 && d > 60))) p.remove();

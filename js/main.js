@@ -1,7 +1,7 @@
 // Entry point: renderer setup, menus, save/load, death/arrest handling and the main loop.
 import * as THREE from 'three';
 import { VERSION, G, cheat, justOpened, markOpened } from './state.js';
-import { initInput, endFrame, keyPressed, requestLock, releaseLock, mouse } from './input.js';
+import { initInput, endFrame, keyPressed, requestLock, releaseLock, mouse, analog } from './input.js';
 import { buildWorld, randomLaneSpot, groundHeight, updateWorld } from './world.js';
 import { updateInteriors } from './interiors.js';
 import { manageBoats, updateSea } from './boats.js';
@@ -24,6 +24,7 @@ import { updatePickups } from './pickups.js';
 import { HUD } from './hud.js';
 import { GameAudio } from './audio.js';
 import { fmtMoney, pick } from './util.js';
+import { initNetUI } from './netui.js';
 
 const SAVE_KEY = 'harborCityHustle_v2';
 const DAY_SECONDS = 16 * 60; // one in-game day lasts 16 real minutes
@@ -154,8 +155,18 @@ $('fps').style.display = G.settings.fps ? 'block' : 'none';
 $('btnPlay').textContent = saved ? 'CONTINUE' : 'PLAY';
 $('btnNew').style.display = saved ? 'inline-block' : 'none';
 $('missionProgress').textContent = saved ? `Missions completed: ${Math.min(saved.missionIndex || 0, G.missions.missionCount)} / ${G.missions.missionCount} · ${fmtMoney(saved.money || 0)}` : '';
-function startGame() {
+function startGame(quiet = false) { // quiet: a multiplayer game starts behind its menu
   G.audio.init();
+  if (quiet !== true) goFullscreen();
+  menu.classList.add('hidden');
+  G.hud.show(true);
+  G.started = true; G.paused = quiet === true;
+  if (quiet !== true) requestLock();
+  if (!G.missions.index && !G.missions.active) {
+    setTimeout(() => G.hud.bigMessage('HARBOR CITY', 'Walk into the yellow marker at the Den to start your first job.', '#ffd23f', 5, true), 400);
+  }
+}
+function goFullscreen() {
   if (G.touch && !isStandalone()) {
     // Android & iPad: real fullscreen + landscape lock. iPhone Safari has no fullscreen API for pages
     // (Add to Home Screen gives a fullscreen app instead - see the tip shown on the menu).
@@ -165,13 +176,6 @@ function startGame() {
       const lock = () => { try { const o = screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); if (o && o.catch) o.catch(() => {}); } catch (e) { /* not supported */ } };
       if (r && r.then) r.then(lock).catch(() => {}); else lock();
     } catch (e) { /* not allowed */ }
-  }
-  menu.classList.add('hidden');
-  G.hud.show(true);
-  G.started = true; G.paused = false;
-  requestLock();
-  if (!G.missions.index && !G.missions.active) {
-    setTimeout(() => G.hud.bigMessage('HARBOR CITY', 'Walk into the yellow marker at the Den to start your first job.', '#ffd23f', 5, true), 400);
   }
 }
 $('btnPlay').onclick = startGame;
@@ -216,6 +220,13 @@ function toggleMap(on) {
   if (on) releaseLock(); else requestLock();
 }
 
+initNetUI({
+  start: () => { if (!G.started) startGame(true); },
+  play: () => { if (!G.started) startGame(); else { goFullscreen(); setPaused(false); } },
+  back: () => { (G.started ? pause : menu).classList.remove('hidden'); markOpened(); },
+  hide: () => { menu.classList.add('hidden'); pause.classList.add('hidden'); if (G.started) { G.paused = true; releaseLock(); } },
+});
+
 // ---------- death & arrest ----------
 let deathT = 0, deathKind = null;
 G.onWasted = () => {
@@ -223,6 +234,7 @@ G.onWasted = () => {
   if (player.vehicle) player.exitVehicle(true);
   player.dead = true; player.char.setDead(true); deathT = 4.5; deathKind = 'wasted';
   G.hud.bigMessage('WASTED', '', '#d42c2c', 4.2);
+  if (G.net) G.net.died();
   G.audio.wasted();
 };
 G.onBusted = () => {
@@ -242,8 +254,8 @@ function respawnAfterDeath() {
   player.respawn({ x: spot.x, z: spot.z });
   if (!wasted) { for (const k of ['smg', 'shotgun']) { player.inv[k].ammo = Math.floor(player.inv[k].ammo / 2); } }
   G.wanted.clear();
-  for (const p of G.peds) if (p.isCop || p.aggro) p.remove();
-  for (const v of G.vehicles) if (v.isPolice && (v.ai || v.crew)) v.remove();
+  for (const p of G.peds) if ((p.isCop || p.aggro) && !p.net) p.remove();
+  for (const v of G.vehicles) if (v.isPolice && !v.net && (v.ai || v.crew)) v.remove();
   G.vehicles = G.vehicles.filter((v) => !v.removed);
   if (G.heli) G.heli.remove();
   G.cam.yaw = Math.PI; G.cam.pitch = 0.25;
@@ -292,9 +304,15 @@ function frame() {
   if (G.uiOpen && !G.mapOpen && keyPressed('Escape')) G.hud.closeMenu();
   if (keyPressed('KeyC') && !G.uiOpen && !G.paused && !player.dead) G.careers.carMenu();
   if (keyPressed('KeyK') && G.god.on && !G.paused && !player.dead) { if (!G.uiOpen) cheatMenu(); else if (G.hud.menuTitle === 'CHEATS') G.hud.closeMenu(); }
-  if (G.paused || G.hud.menuBuild) { try { updateTouch(); } catch (e) { /* keep running */ } renderer.render(scene, camera); endFrame(); return; }
+  const menuOpen = G.paused || !!G.hud.menuBuild;
+  if (menuOpen && !G.net) { try { updateTouch(); } catch (e) { /* keep running */ } renderer.render(scene, camera); endFrame(); return; }
 
-  if (player.dead) { dt *= 0.45; deathT -= raw; if (deathT <= 0 && deathKind) respawnAfterDeath(); }
+  // online the world can't stop for one player: menus only switch your controls off
+  G.inputOff = menuOpen;
+  if (menuOpen) { mouse.left = mouse.right = mouse.leftPressed = false; mouse.dx = mouse.dy = mouse.wheel = 0; analog.active = false; }
+  if (G.net) G.net.update(dt);
+
+  if (player.dead) { if (!G.net) dt *= 0.45; deathT -= raw; if (deathT <= 0 && deathKind) respawnAfterDeath(); }
   if (cheat('slow')) dt *= 0.35;
   G.time += dt;
   if (!cheat('clock')) G.tod = (G.tod + (dt * 24) / DAY_SECONDS) % 24;
@@ -319,11 +337,12 @@ function frame() {
     for (const v of G.vehicles) {
       if (v.dead || v.removed) continue;
       const l = v.toLocal(player.pos.x, player.pos.z);
-      if (Math.abs(l.lx) < v.T.wid / 2 + 1.6 && Math.abs(l.lz) < v.T.len / 2 + 1.2) { G.prompt = `Press F to ${v.driver ? 'jack' : 'enter'} the ${v.T.name}`; break; }
+      if (Math.abs(l.lx) < v.T.wid / 2 + 1.6 && Math.abs(l.lz) < v.T.len / 2 + 1.2) { G.prompt = v.driver === 'remote' ? `Press F to ride with ${v.net.driver ? v.net.driver.name : 'your friend'}` : `Press F to ${v.driver ? 'jack' : 'enter'} the ${v.T.name}`; break; }
     }
   }
   updateCamera(dt);
   updateCulling();
+  if (G.net) G.net.placeTags();
   updateWorld(camera.position, camera.far);
   updateHeadlight();
   updateSeaPlaces(dt);
@@ -332,6 +351,7 @@ function frame() {
   updateCombat(dt);
   G.audio.update(dt);
   G.hud.update(dt);
+  G.inputOff = false;
   try { updateTouch(); } catch (e) { /* keep running */ }
   renderer.render(scene, camera);
   endFrame();

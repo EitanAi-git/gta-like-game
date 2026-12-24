@@ -1,7 +1,7 @@
 // Global game state shared between modules (avoids long import chains).
 
 // Shown at the bottom of the main and pause menus: raise it with every update
-export const VERSION = '1.13';
+export const VERSION = '1.14';
 
 // Ignore taps for a moment after a menu opens: on phones the finger that opened it is still down,
 // and lifting it would otherwise "click" whatever button appeared underneath (e.g. RESUME).
@@ -41,5 +41,7 @@ export const G = {
   settings: { sens: 1, invertY: false, volume: 0.7, touchSteer: 'camera', difficulty: 'medium' },
   waypoint: null,
   god: { on: false, opts: {}, before: null },
+  net: null,          // js/net.js: set while playing with others
+  inputOff: false,    // online: a menu is open but the world keeps going
   stats: { kills: 0, robberies: 0, carsStolen: 0 },
 };

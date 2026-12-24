@@ -8,7 +8,7 @@ let canvasEl = null;
 export function initInput(canvas) {
   canvasEl = canvas;
   addEventListener('keydown', (e) => {
-    if (e.target && e.target.tagName === 'INPUT') return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
     if (!keys.has(e.code)) pressed.add(e.code);
     keys.add(e.code);
     if (['Space', 'ArrowUp', 'ArrowDown', 'Tab', 'AltLeft'].includes(e.code)) e.preventDefault();
@@ -49,8 +49,8 @@ export function setKey(code, down) {
   if (down) { if (!keys.has(code)) pressed.add(code); keys.add(code); }
   else keys.delete(code);
 }
-export const key = (c) => keys.has(c);
-export const keyPressed = (c) => pressed.has(c);
+export const key = (c) => !G.inputOff && keys.has(c);
+export const keyPressed = (c) => !G.inputOff && pressed.has(c);
 export function endFrame() {
   pressed.clear();
   mouse.dx = mouse.dy = 0;

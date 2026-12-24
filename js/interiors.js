@@ -400,8 +400,8 @@ function* build(b) {
   closedDoor(b, false);
   // someone behind the counter, or sometimes someone at home
   b.people = [];
-  if (b.clerkAt) { const p = spawnPed('civ', b.clerkAt.x, b.clerkAt.z, { mission: true, look: { shirt: { store: 0x13803d, burger: 0xc62828, gunshop: 0x3a4030, dealer: 0x1e2430 }[b.kind] ?? 0x34495e } }); p.pos.y = b.base; p.state = 'waiting'; p.money = 60; p.tough = false; const s = b.counter; p.h = Math.atan2(s.x - p.pos.x, s.z - p.pos.z); b.people.push(p); }
-  else if (b.kind === 'house' && b.seed % 5 < 2) { const q = pt(b, b.W / 2 + 1.6, 3.8), p = spawnPed('civ', q.x, q.z, { mission: true }); p.pos.y = b.base; p.state = 'waiting'; p.h = rngAngle(b); b.people.push(p); }
+  if (b.clerkAt) { const p = spawnPed('civ', b.clerkAt.x, b.clerkAt.z, { mission: true, look: { shirt: { store: 0x13803d, burger: 0xc62828, gunshop: 0x3a4030, dealer: 0x1e2430 }[b.kind] ?? 0x34495e } }); p.pos.y = b.base; p.state = 'waiting'; p.money = 60; p.tough = false; const s = b.counter; p.h = Math.atan2(s.x - p.pos.x, s.z - p.pos.z); b.people.push(p); p.local = true; }
+  else if (b.kind === 'house' && b.seed % 5 < 2) { const q = pt(b, b.W / 2 + 1.6, 3.8), p = spawnPed('civ', q.x, q.z, { mission: true }); p.pos.y = b.base; p.state = 'waiting'; p.h = rngAngle(b); b.people.push(p); p.local = true; }
   b.loaded = true;
 }
 const rngAngle = (b) => (b.seed % 628) / 100;
@@ -416,7 +416,7 @@ function unload(b) {
   G.scene.remove(b.group); for (const m of b.group.children) m.geometry.dispose();
   for (const l of b.leaves) { G.scene.remove(l); l.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== glassMat) o.material.dispose(); } }); }
   for (const c of b.cols) removeCollider(c);
-  for (const p of b.people) if (!p.removed && (p.state === 'waiting' || p.dead || Math.hypot(p.pos.x - G.player.pos.x, p.pos.z - G.player.pos.z) > 45)) p.remove(); else p.mission = false;
+  for (const p of b.people) if (!p.removed && (p.state === 'waiting' || p.dead || Math.hypot(p.pos.x - G.player.pos.x, p.pos.z - G.player.pos.z) > 45)) p.remove(); else p.mission = p.local = false; // local: every player's game has its own
   closedDoor(b, true); b.loaded = false; b.group = null; b.leaves = b.cols = b.people = null;
 }
 const loaded = new Set();

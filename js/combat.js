@@ -150,9 +150,13 @@ export function npcShoot(from, acc, dmg, weapon = 'pistol', cop = false) {
   } else {
     _m.x += (Math.random() - 0.5) * 3; _m.y += (Math.random() - 0.3) * 1.5; _m.z += (Math.random() - 0.5) * 3;
   }
+  shotFx(from, weapon);
+}
+function shotFx(from, weapon) {
   tracer(from, _m, 0xffd27a);
   G.particles.flash(from);
   G.audio && G.audio.gun(weapon, from);
+  if (G.net) G.net.shot(from, _m, weapon);
 }
 
 // NPC shooting at another NPC
@@ -163,9 +167,7 @@ export function npcShootPed(from, target, acc, dmg, weapon = 'pistol', src = 'np
   _m.copy(_t);
   if (Math.random() < chance) { target.takeDamage(dmg * 1.5, src, null, { from }); G.particles.blood(_t, 4); }
   else { _m.x += (Math.random() - 0.5) * 3; _m.y += (Math.random() - 0.3) * 1.5; _m.z += (Math.random() - 0.5) * 3; }
-  tracer(from, _m, 0xffd27a);
-  G.particles.flash(from);
-  G.audio && G.audio.gun(weapon, from);
+  shotFx(from, weapon);
 }
 
 // ----- rockets -----
@@ -176,6 +178,7 @@ export function fireRocket(from, dir, src, ignoreVehicle = null) {
   const m = new THREE.Mesh(rocketGeo, rocketMat);
   m.position.copy(from); m.lookAt(from.clone().add(dir));
   G.scene.add(m);
+  if (G.net && src === 'player') G.net.rocket(from, dir);
   rockets.push({ m, pos: from.clone(), dir: dir.clone(), t: 0, src, ignoreVehicle });
 }
 function updateRockets(dt) {
@@ -185,7 +188,7 @@ function updateRockets(dt) {
     r.t += dt;
     if ((hit.type && hit.t <= step) || r.t > 5) {
       const at = hit.type ? hit.point.clone().addScaledVector(r.dir, -0.3) : r.pos.clone();
-      explosion(at, 9, r.src);
+      if (r.src !== 'ghost') explosion(at, 9, r.src); // ghost: another player's rocket, their game sends the blast
       G.scene.remove(r.m); r.dead = true; continue;
     }
     r.pos.addScaledVector(r.dir, step); r.m.position.copy(r.pos);
@@ -216,11 +219,14 @@ export function taserShot(origin, dir, range, src, muzzle) {
   tracer(muzzle, hit.point, 0x6fd0ff);
   G.particles.sparks(hit.point, 6, new THREE.Color(0x8fdcff));
   G.audio && G.audio.taser();
+  if (G.net) G.net.shot(muzzle, hit.point, 'taser');
   if (hit.type === 'ped') hit.obj.stun('taser', 6, src);
 }
 
 // ----- explosions -----
-export function explosion(pos, radius, src, sourceVehicle = null) {
+// remote: this blast came from another player's game (which shows it to everyone already)
+export function explosion(pos, radius, src, sourceVehicle = null, remote = false) {
+  if (G.net && !remote) G.net.boom(pos, radius, src);
   G.particles.explosion(pos);
   flashLight.position.copy(pos); flashLight.intensity = 400;
   G.audio && G.audio.explosion(pos);
@@ -228,7 +234,7 @@ export function explosion(pos, radius, src, sourceVehicle = null) {
   const pd = pos.distanceTo(P.worldPos());
   G.cam.shake = Math.min(1.5, G.cam.shake + Math.max(0, 1.4 - pd / 40));
   for (const p of G.peds) {
-    if (p.dead) continue;
+    if (p.dead || (p.net && remote)) continue;
     const d = p.pos.distanceTo(pos);
     if (d < radius) {
       const k = 1 - d / radius;
@@ -238,6 +244,7 @@ export function explosion(pos, radius, src, sourceVehicle = null) {
   }
   for (const v of G.vehicles) {
     if (v === sourceVehicle || v.removed) continue;
+    if (v.net) { if (src === 'player' && v.isPolice && v.pos.distanceTo(pos) < radius) crime('copcar', v.pos); continue; }
     const d = v.pos.distanceTo(pos);
     if (d < radius + 2) {
       const k = Math.max(0, 1 - d / (radius + 2));
@@ -246,7 +253,7 @@ export function explosion(pos, radius, src, sourceVehicle = null) {
       v.vx += nx * 14 * k; v.vz += nz * 14 * k; v.av += (Math.random() - 0.5) * 3 * k;
     }
   }
-  if (!P.dead) {
+  if (!P.dead && !(src === 'peer' && G.net && !G.net.pvp)) {
     if (P.vehicle && P.vehicle === sourceVehicle) P.takeDamage(999, 'explosion');
     else if (pd < radius) {
       const k = 1 - pd / radius;
