@@ -57,7 +57,7 @@ export const account = {
   },
   async logIn(name, password) { await this.enter(await call('/auth/v1/token?grant_type=password', { body: { email: name.toLowerCase() + MAIL, password } }), name); },
   async enter(d, name) {
-    this.keep(d, name); this.ready = this.stopped = false;
+    this.keep(d, name); this.ready = this.stopped = false; this.error = null;
     const m = get(SYNC), mine = m && m.uid === this.session.uid; // logging back in after the login ran out
     let row; try { row = await this.fetch(); } catch (e) { this.session = null; put(SESSION, null); throw e; }
     if (mine) return this.settle(row);
@@ -85,15 +85,16 @@ export const account = {
     put(SYNC, { uid: this.session.uid, rev: row.rev, dirty: false }); location.reload();
   },
   settle(row) { // which save is newer?
-    const m = get(SYNC) || { rev: 0, dirty: !!get(SAVE) }, own = row && m.sent && row.data.sid === m.sent; // our own last save, sent while the page was closing
-    m.uid = this.session.uid; if (m.sent && !own) m.dirty = true; delete m.sent; // that last save never arrived
-    if (!row) { m.rev = 0; m.dirty = !!get(SAVE); } else if (own) m.rev = row.rev;
+    const m = get(SYNC) || { rev: 0, dirty: !!get(SAVE) }, sent = m.sent || [], own = row && sent.includes(row.data.sid); // sent: our saves that got no answer (closing page, lost connection)
+    m.uid = this.session.uid; if (sent.length && !(own && row.data.sid === sent[sent.length - 1])) m.dirty = true; // the newest one never arrived
+    if (!row) { m.rev = 0; m.dirty = !!get(SAVE); } else if (own) { m.rev = row.rev; m.sent = []; }
     else if (row.rev !== m.rev) {
       if (G.started) { this.stopped = true; G.hud.notify('There is a newer save on your account. Go to the main menu to load it.', '#ffb070'); this.onchange(); return; }
       if (!m.dirty) return this.adopt(row);
       this.pick = row; this.onchange(); return; // both changed: the player chooses
     }
     if (row) this.savedAt = new Date(row.updated_at);
+    this.error = null;
     put(SYNC, m); this.ready = true; if (m.dirty) this.push(); this.onchange();
   },
   async start() { if (!this.session) return; try { this.settle(await this.fetch()); } catch (e) { this.error = e.message; this.onchange(); } },
@@ -115,7 +116,7 @@ export const account = {
     const m = get(SYNC), save = get(SAVE); if (!m || m.uid !== this.session.uid || !m.dirty || !save) return false;
     const token = closing && Date.now() < this.session.until ? this.session.access : await this.token(); // a closing page can't wait
     const sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    m.sent = sid; m.dirty = false; put(SYNC, m);
+    m.sent = [...(m.sent || []), sid].slice(-20); m.dirty = false; put(SYNC, m);
     try {
       const o = { token, keepalive: closing, headers: { Prefer: 'return=representation' }, body: { data: { ...save, sid } } };
       const [row] = m.rev ? await call(`/rest/v1/saves?user_id=eq.${m.uid}&rev=eq.${m.rev}&select=rev,updated_at`, { ...o, method: 'PATCH' }) : await call('/rest/v1/saves?select=rev,updated_at', o);
