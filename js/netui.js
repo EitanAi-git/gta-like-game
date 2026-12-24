@@ -92,7 +92,7 @@ export function initNetUI(game) {
   $('mpPvp').onchange = () => { if (net.isHost) net.pvp = $('mpPvp').checked; };
   $('mpBack').onclick = () => {
     if (justOpened()) return; markOpened();
-    if (view === 'guest' && net.trying) { net.trying.close(); net.trying = null; }
+    if (net.trying) { net.trying.close(); net.trying = null; }
     if (view === 'host' || view === 'guest') { status(''); show(net.on ? 'game' : 'home'); return; }
     close(); game.back();
   };

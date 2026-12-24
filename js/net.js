@@ -165,26 +165,22 @@ export class Net {
   async host(name) { // open a game and get its code
     this.name = cleanName(name); if (this.room) return this.room.code;
     if (this.on && !this.isHost) throw new Error('Leave the game you are in first.');
-    const room = new Room((hello) => this.answer(hello), () => this.onchange());
+    const room = new Room((l) => this.arriving(l), () => this.onchange());
     const code = await room.open(); this.room = room; this.isHost = true; return code;
   }
-  async answer(hello) { // a friend typed our code
-    if (this.count >= MAX_PLAYERS) throw new Error(`The game is full (${MAX_PLAYERS} players).`);
-    if (this.joining >= MAX_PLAYERS) throw new Error('Several players are joining right now. Try again in a moment.');
-    const inv = unpack(hello); if (!inv || inv.type !== 'invite') throw new Error('Something went wrong. Reload the page and try again.');
-    const l = new Link(); this.joining++; this.welcome(l).catch(() => {}).finally(() => this.joining--);
-    return l.reply(inv);
+  arriving(l) { // a friend typed our code
+    if (this.joining >= MAX_PLAYERS) { l.close(); return; }
+    this.joining++; this.welcome(l).catch(() => {}).finally(() => this.joining--);
   }
   async joinCode(code, name) {
     if (this.on || this.room) throw new Error('Leave the game you are in first.');
     this.name = cleanName(name); this.isHost = false; if (this.trying) this.trying.close();
-    const l = (this.trying = new Link()), done = this.arrive(l);
-    try {
-      const rep = unpack(await knock(code, await l.invite())); if (!rep || rep.type !== 'reply' || rep.key !== l.key) throw new Error('Something went wrong. Try again.');
-      await l.accept(rep);
-    } catch (e) { l.close(); if (this.trying === l) this.trying = null; throw e; }
-    const t = setTimeout(() => l.fail('Found the game, but couldn\'t connect to it. Some school, work and mobile networks block this. Try other Wi-Fi.'), 20000);
-    try { await done; } finally { clearTimeout(t); }
+    let stop = false; const wait = (this.trying = { close: () => { stop = true; } });
+    let l; try { l = await knock(code); } catch (e) { if (this.trying === wait) this.trying = null; throw e; }
+    if (stop || this.on || this.room) { l.close(); throw new Error('Joining was cancelled.'); }
+    this.trying = l; const done = this.arrive(l);
+    const t = setTimeout(() => l.fail('Couldn\'t connect to your friend\'s game. Some school, work and mobile networks block this. Try other Wi-Fi.'), 20000);
+    try { await done; l.done(); } finally { clearTimeout(t); }
   }
   closeRoom() { if (this.room) { this.room.close(); this.room = null; } }
   async newCode() { this.closeRoom(); return this.host(this.name); }

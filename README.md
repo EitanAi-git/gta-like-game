@@ -223,7 +223,7 @@ These keep the frame rate smooth:
 ```
 index.html        UI markup, menus
 css/style.css     HUD and menu styling
-lib/              three.js (MIT)
+lib/              three.js and PeerJS (both MIT)
 js/main.js        renderer, game loop, menus, save, death/arrest
 js/world.js       city generation, colliders
 js/land.js        island layout: road network + pathfinding, biomes, terrain height
@@ -237,7 +237,7 @@ js/gps.js         map routes over roads and sea
 js/god.js         god mode and the cheats menu
 js/net.js         multiplayer (beta): shares players, people and cars
 js/rtc.js         direct browser connections, invite and reply codes
-js/room.js        6-digit game codes
+js/room.js        6-digit game codes (uses lib/peerjs.min.js, MIT license)
 js/netui.js       multiplayer menu
 js/crime.js       crimes committed by NPCs, suspects and arrests
 js/textures.js    procedural canvas textures
