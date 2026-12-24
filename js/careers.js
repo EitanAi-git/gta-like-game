@@ -1,7 +1,7 @@
 // Careers & normal life: police department, gangs, civilian jobs (taxi, food delivery),
 // shops (guns, tools, clothes, food), car dealership, owned cars, houses & garages.
 import * as THREE from 'three';
-import { G, cheat } from './state.js';
+import { G } from './state.js';
 import { keyPressed } from './input.js';
 import { Marker } from './missions.js';
 import { seaPlaces, nearestSite, moorOwned } from './boats.js';
@@ -89,7 +89,7 @@ export class Careers {
     const show = ['super', 'sports', 'muscle', 'pickup'];
     poi.dealer.show.forEach((s, k) => { const v = new Vehicle(show[k], s.x, s.z, s.h, CAR_COLORS[k]); v.locked = true; v.parked = true; v.mission = true; G.vehicles.push(v); });
   }
-  get rank() { if (cheat('rank') && G.career.faction !== 'civ') return 4; let r = 0; XP_STEPS.forEach((x, i) => { if (G.career.xp >= x) r = i; }); return r; }
+  get rank() { let r = 0; XP_STEPS.forEach((x, i) => { if (G.career.xp >= x) r = i; }); return r; }
   get mult() { return 1 + this.rank * 0.25; }
   rankName() { const f = G.career.faction; return (f === 'police' ? RANKS.police : GANGS[f] ? RANKS.gang : RANKS.civ)[Math.min(this.rank, 4)]; }
   label() {

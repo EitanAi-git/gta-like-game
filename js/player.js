@@ -1,6 +1,6 @@
 // Player: on-foot movement, weapons, entering/exiting vehicles, driving, and the third-person camera.
 import * as THREE from 'three';
-import { G, cheat, diff } from './state.js';
+import { G, diff } from './state.js';
 import { Character } from './character.js';
 import { key, keyPressed, mouse, analog } from './input.js';
 import { clamp, damp, dampAngle, lerp, wrapAngle } from './util.js';
@@ -9,7 +9,7 @@ import { rayTrunks } from './terrain.js';
 import { floorHeight, buildingAt } from './interiors.js';
 import { seatPlayer } from './boats.js';
 import { deckAt, collideCircle, groundHeight, rayBuildings, SEA } from './world.js';
-import { WEAPONS, WEAPON_ORDER, raycast, applyHit, explosion, tracer, muzzleFlash, crime, fireRocket, sprayCone, taserShot } from './combat.js';
+import { WEAPONS, WEAPON_ORDER, raycast, applyHit, tracer, muzzleFlash, crime, fireRocket, sprayCone, taserShot } from './combat.js';
 import { spawnPed, scareNear } from './peds.js';
 import { spawnPickup } from './pickups.js';
 
@@ -33,7 +33,7 @@ export class Player {
   worldPos() { return this.vehicle ? this.vehicle.pos : this.pos; }
   addMoney(n) { this.money = Math.max(0, this.money + n); }
   takeDamage(dmg, src) {
-    if (this.dead || cheat('inv')) return;
+    if (this.dead) return;
     dmg *= diff().dmgTaken;
     if (this.armor > 0) { const a = Math.min(this.armor, dmg * 0.7); this.armor -= a; dmg -= a; }
     this.health -= dmg; this.regenT = 6;
@@ -56,11 +56,11 @@ export class Player {
     else if (w.mag) { inv.ammo += ammo; if (inv.clip === 0) { const t = Math.min(w.mag, inv.ammo); inv.clip = t; inv.ammo -= t; } }
   }
   stun(t) {
-    if (this.vehicle || this.dead || cheat('inv')) return;
+    if (this.vehicle || this.dead) return;
     this.stunT = Math.max(this.stunT, t); G.hud.damageFlash(0.5);
   }
   knockdown(from, k) {
-    if (this.vehicle || this.dead || cheat('inv')) return;
+    if (this.vehicle || this.dead) return;
     this.stunT = 0.8 + k; const dx = this.pos.x - from.x, dz = this.pos.z - from.z, d = Math.hypot(dx, dz) || 1;
     this.vx = (dx / d) * 8 * k; this.vz = (dz / d) * 8 * k; this.vy = 4 * k; this.onGround = false;
   }
@@ -140,7 +140,6 @@ export class Player {
         tracer(muzzle, hit.point);
         if (k === 0 && G.net) G.net.shot(muzzle, hit.point, this.cur);
         applyHit(hit, w.dmg, dir, 'player');
-        if (k === 0 && cheat('boom') && hit.type) explosion(hit.point.clone(), 5, 'player', this.vehicle);
       }
       G.audio && G.audio.gun(this.cur, null);
     }
@@ -289,19 +288,6 @@ export class Player {
     if (!v.T.boat) this.char.root.position.copy(v.pos);
   }
 
-  // fly cheat: go where the camera looks, through everything
-  fly(mx, mz, dt) {
-    G.camera.getWorldDirection(_d);
-    const v = (key('ShiftLeft') || key('ShiftRight') ? 90 : 35) * dt, fx = Math.sin(G.cam.yaw), fz = Math.cos(G.cam.yaw);
-    this.pos.x += (_d.x * mz - fz * mx) * v; this.pos.z += (_d.z * mz + fx * mx) * v;
-    this.pos.y += (_d.y * mz + (key('Space') ? 0.7 : 0)) * v;
-    this.pos.y = clamp(this.pos.y, Math.max(groundHeight(this.pos.x, this.pos.z), SEA), 600);
-    this.vx = this.vz = this.vy = 0; this.moveSpeed = 0; this.onGround = false; this.swimming = this.wading = false; this.stunT = 0;
-    this.h = dampAngle(this.h, G.cam.yaw, 12, dt);
-    if (keyPressed('KeyF') || keyPressed('Enter')) this.tryEnterVehicle();
-    this.char.root.position.copy(this.pos); this.char.root.rotation.y = this.h;
-    this.char.setWeapon(this.cur); this.char.animate(dt, 0, G.time - this.lastShot < 0.6 && !WEAPONS[this.cur].melee, !!WEAPONS[this.cur].twoHand);
-  }
   updateOnFoot(dt) {
     const cam = G.cam;
     let mx = (key('KeyD') || key('ArrowRight') ? 1 : 0) - (key('KeyA') || key('ArrowLeft') ? 1 : 0);
@@ -309,7 +295,6 @@ export class Player {
     const stickMag = analog.active ? Math.min(1, Math.hypot(analog.x, analog.y)) : 0;
     if (analog.active && !mx && !mz && stickMag > 0.15) { mx = analog.x; mz = -analog.y; }
     if (this.stunT > 0) { mx = mz = 0; this.stunT -= dt; }
-    if (cheat('fly')) { this.fly(mx, mz, dt); return; }
     const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw), rx = -fz, rz = fx;
     let wx = fx * mz + rx * mx, wz = fz * mz + rz * mx;
     const l = Math.hypot(wx, wz); if (l > 0) { wx /= l; wz /= l; }
@@ -318,8 +303,7 @@ export class Player {
     let speed = aiming ? 2.6 : sprint ? 7.4 : analog.active && stickMag > 0.15 ? 4.6 * clamp(stickMag * 1.4, 0.4, 1) : 4.6;
     if (this.swimming) speed *= sprint ? 0.42 : 0.5;
     else if (this.wading) speed *= 0.75;
-    if (cheat('run') && !aiming) speed *= 2.5;
-    const resp = this.onGround || cheat('run') ? 12 : 2;
+    const resp = this.onGround ? 12 : 2;
     if (this.stunT <= 0) { this.vx = damp(this.vx, wx * speed, resp, dt); this.vz = damp(this.vz, wz * speed, resp, dt); }
     else { this.vx = damp(this.vx, 0, 3, dt); this.vz = damp(this.vz, 0, 3, dt); }
     this.pos.x += this.vx * dt; this.pos.z += this.vz * dt;
@@ -332,8 +316,8 @@ export class Player {
     // deep water: swim at the surface; shallow water slows you down
     this.swimming = gy < SEA - 1.3; this.wading = !this.swimming && gy < SEA - 0.35;
     if (this.swimming) gy = SEA - 1.3;
-    if (this.onGround && keyPressed('Space') && this.stunT <= 0 && !this.swimming) { this.vy = cheat('jump') ? 17 : 5.6; this.onGround = false; }
-    this.vy -= (cheat('moon') ? 4 : 18) * dt; this.pos.y += this.vy * dt;
+    if (this.onGround && keyPressed('Space') && this.stunT <= 0 && !this.swimming) { this.vy = 5.6; this.onGround = false; }
+    this.vy -= 18 * dt; this.pos.y += this.vy * dt;
     if (this.pos.y <= gy) { this.pos.y = gy; this.vy = 0; this.onGround = true; }
     else if (this.onGround && this.pos.y - gy < 0.25) this.pos.y = gy;
     // collisions with buildings and vehicles

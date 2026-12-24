@@ -1,7 +1,7 @@
 // Pedestrians, cops, gangs, criminals and other NPCs: walking, hanging out, fleeing,
 // fighting each other or the player, ragdolls, pepper-spray/taser stuns and surrender.
 import * as THREE from 'three';
-import { G, cheat, diff, newId } from './state.js';
+import { G, diff, newId } from './state.js';
 import { Character, randomLook } from './character.js';
 import { clamp, rand, randInt, pick, dampAngle, damp } from './util.js';
 import { floorHeight, buildingAt, waypoint } from './interiors.js';
@@ -138,7 +138,6 @@ export class Ped {
   takeDamage(dmg, src, dir, opts = {}) {
     if (this.net) { G.net.hitPed(this, dmg, src, opts); return; }
     if (this.dead) return;
-    if (src === 'player' && cheat('onehit')) dmg = 9999;
     this.health -= dmg;
     const killed = this.health <= 0;
     if (src === 'player') {

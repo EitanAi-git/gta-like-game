@@ -34,7 +34,6 @@ const CONTROLS = [
   { id: 'phone', key: 'J', word: 'PHONE', code: 'KeyJ', mode: 'both', size: 40, pos: ['l', 266, 't', 26], pill: true },
   { id: 'call', key: 'C', word: 'CALL CAR', code: 'KeyC', mode: 'both', size: 40, pos: ['l', 318, 't', 26], pill: true },
   { id: 'cam', key: 'V', word: 'CAM', code: 'KeyV', mode: 'both', size: 40, pos: ['l', 370, 't', 26], pill: true },
-  { id: 'cheat', key: 'K', word: 'CHEATS', code: 'KeyK', mode: 'both', size: 40, pos: ['l', 422, 't', 26], pill: true, god: true }, // only with god mode
 ];
 const STICK = { id: 'stick', size: 140, pos: ['l', 94, 'b', 94] };
 
@@ -74,7 +73,6 @@ function layoutAll() {
   let barX = ins.l + 142, barY = 0; // top-bar buttons without a custom position flow left to right
   for (const c of [...CONTROLS, STICK]) {
     const el = els[c.id]; if (!el) continue;
-    if (c.god) { el.style.display = G.god.on ? '' : 'none'; if (!G.god.on) continue; }
     const p = placement(c);
     const w = c.pill ? Math.max(p.size, (el.textContent.length * 9 + 22) * (p.size / 40)) : p.size;
     if (c.pill && !(t.layout[c.id] && t.layout[c.id].fx != null)) {

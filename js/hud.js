@@ -107,7 +107,6 @@ export class HUD {
       const price = it.price ?? null, can = !it.disabled && (price === null || P.money >= price);
       const btn = it.button || (price === null ? 'SELECT' : price === 0 ? 'FREE' : fmtMoney(price));
       row.innerHTML = `<div><b></b><small></small></div><button ${can ? '' : 'disabled'}>${btn}</button>`;
-      if (it.off) row.querySelector('button').classList.add('off');
       row.querySelector('b').textContent = it.label; row.querySelector('small').textContent = it.desc || '';
       row.querySelector('button').addEventListener('click', () => {
         if (justOpened()) return;

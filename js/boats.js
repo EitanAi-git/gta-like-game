@@ -1,6 +1,6 @@
 // Boats: models, floating physics, NPC boats, police boats, marinas (buying boats and the ferry).
 import * as THREE from 'three';
-import { G, cheat, diff } from './state.js';
+import { G, diff } from './state.js';
 import { clamp, wrapAngle, damp, pick, rand, fmtMoney } from './util.js';
 import { keyPressed } from './input.js';
 import { mergeColored } from './geom.js';
@@ -143,7 +143,7 @@ export class Boat extends Vehicle {
     if (this.net) return;
     const T = this.T, c = this.ctrl, fx = Math.sin(this.h), fz = Math.cos(this.h), rx = -fz, rz = fx;
     let vF = this.vx * fx + this.vz * fz, vR = this.vx * rx + this.vz * rz;
-    const on = !this.dead && !this.burning && !!this.driver, dry = clamp(1 - (this.under ?? 9) / T.draft, 0, 1), thr = on ? c.throttle * (c.throttle > 0 ? 1 - dry * 0.85 : 1 - dry * 0.3) : 0, k = this.driver === 'cop' ? this.speedK : this.driver === 'player' && cheat('turbo') ? 1.7 : 1;
+    const on = !this.dead && !this.burning && !!this.driver, dry = clamp(1 - (this.under ?? 9) / T.draft, 0, 1), thr = on ? c.throttle * (c.throttle > 0 ? 1 - dry * 0.85 : 1 - dry * 0.3) : 0, k = this.driver === 'cop' ? this.speedK : 1;
     const still = !on && Math.abs(vF) < 0.05 && Math.abs(vR) < 0.05 && Math.abs(this.av) < 0.01;
     if (!still || this.under === undefined) this.under = Math.min(this.depthAt(0), this.depthAt(T.len * 0.42), this.depthAt(-T.len * 0.42));
     const ground = Math.max(0, T.draft - this.under); // how far the hull is dug into the sea bed
@@ -363,12 +363,12 @@ function ferryMenu(c, s) {
     items: SITES.filter((q) => q !== s).map((q) => ({ label: q.name.toUpperCase(), desc: `${(Math.hypot(q.x - s.x, q.z - s.z) / 1000).toFixed(1)} km`, price: s.isle ? Math.min(ferryPrice(s, q), Math.max(0, G.player.money)) : ferryPrice(s, q), disabled: G.wanted.stars > 0, action: () => { G.hud.closeMenu(); travel(q); } })),
   }));
 }
-export function travel(q, quick = false) {
+export function travel(q) {
   const P = G.player;
   P.pos.set(q.land.x, 0.05, q.land.z); P.vx = P.vz = P.vy = 0; P.h = q.h; G.cam.yaw = q.h; G.cam.pitch = 0.2;
-  if (!quick) G.tod = (G.tod + 0.75) % 24; // the crossing takes a while
+  G.tod = (G.tod + 0.75) % 24; // the crossing takes a while
   G.camera.position.set(q.land.x - q.dx * 4, 3, q.land.z - q.dz * 4); updateWorld(G.camera.position, G.camera.far, true);
-  G.hud.bigMessage(q.name.toUpperCase(), quick ? '' : 'You stepped off the ferry', '#ffb060', 3); if (!quick) G.audio && G.audio.horn(P.pos, 0.6);
+  G.hud.bigMessage(q.name.toUpperCase(), 'You stepped off the ferry', '#ffb060', 3); G.audio && G.audio.horn(P.pos, 0.6);
 }
 export function seaPlaces(careers, place) {
   for (const s of SITES) {

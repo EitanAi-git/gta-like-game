@@ -1,6 +1,6 @@
 // Wanted level (5 stars), police dispatch, pursuit AI, foot cops, helicopter and busted logic.
 import * as THREE from 'three';
-import { G, cheat, diff } from './state.js';
+import { G, diff } from './state.js';
 import { clamp, wrapAngle, rand, damp, dampAngle } from './util.js';
 import { findPath, nearestNode, nodePos, lineOfSight, randomLaneSpot, neighbors, groundHeight, SEA } from './world.js';
 import { inCity } from './land.js';
@@ -36,7 +36,7 @@ export class Wanted {
   }
   witnessed(pos) { return !!this.witness(pos); }
   crime(type, pos, victim = null) {
-    if (G.player.dead || cheat('cops')) return;
+    if (G.player.dead) return;
     const C = G.career;
     if (C && C.faction === 'police' && C.onDuty) {
       // officers may fire weapons and commandeer vehicles; serious crimes get you fired
@@ -64,7 +64,7 @@ export class Wanted {
   // The player's car hit a police car at `speed` m/s. A tap is an accident, a medium bump gets a
   // warning (a second one soon after doesn't), and a hard ram is a crime straight away.
   copRam(speed, v) {
-    if (speed < 6 || cheat('cops') || G.time - (this.ramAt ?? -9) < 0.7) return; // several contact points = one crash
+    if (speed < 6 || G.time - (this.ramAt ?? -9) < 0.7) return; // several contact points = one crash
     this.ramAt = G.time;
     if (v.driver !== 'cop' && !this.witnessed(v.pos)) return; // empty parked car, nobody saw it
     if (this.stars > 0 || speed >= 11 || G.time - (this.ramWarn ?? -99) < 15) { this.ramWarn = -99; this.crime('copcar', v.pos); return; }
@@ -72,7 +72,6 @@ export class Wanted {
     if (!(G.career && G.career.faction === 'police' && G.career.onDuty)) G.hud.notify('Police: "Watch where you\'re driving!"', '#ffb070');
   }
   apply(type, heat = HEAT[type] ?? 5) {
-    if (cheat('cops')) return;
     if (type === 'hitCop' || type === 'killCop' || type === 'copcarDestroyed') G.player.shotCops = true;
     this.heat += heat * diff().cop.heat;
     if (this.stars === 0) { this.lastSeen.copy(G.player.worldPos()); this.seen = true; this.unseenT = 0; }
@@ -88,7 +87,7 @@ export class Wanted {
     }
     this.reports = this.reports.filter((r) => !r.done);
   }
-  setMinStars(n) { if (cheat('cops')) return; this.heat = Math.max(this.heat, THRESH[n - 1]); if (this.stars === 0) this.lastSeen.copy(G.player.worldPos()); this.seen = true; this.recompute(); }
+  setMinStars(n) { this.heat = Math.max(this.heat, THRESH[n - 1]); if (this.stars === 0) this.lastSeen.copy(G.player.worldPos()); this.seen = true; this.recompute(); }
   recompute() {
     let s = 0; for (const t of THRESH) if (this.heat >= t) s++;
     if (s > this.stars) { this.flashT = 2; this.evadeT = 0; G.audio && G.audio.starUp(); }
