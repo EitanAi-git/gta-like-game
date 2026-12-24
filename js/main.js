@@ -1,6 +1,6 @@
 // Entry point: renderer setup, menus, save/load, death/arrest handling and the main loop.
 import * as THREE from 'three';
-import { VERSION, G, cheat, justOpened, markOpened } from './state.js';
+import { VERSION, G, justOpened, markOpened } from './state.js';
 import { initInput, endFrame, keyPressed, requestLock, releaseLock, mouse, analog } from './input.js';
 import { buildWorld, randomLaneSpot, groundHeight, updateWorld } from './world.js';
 import { updateInteriors } from './interiors.js';
@@ -17,7 +17,6 @@ import { updatePeds, spawnPed } from './peds.js';
 import { Wanted } from './police.js';
 import { Missions } from './missions.js';
 import { Careers } from './careers.js';
-import { cheatMenu, setGod, updateGod } from './god.js';
 import { Hustles } from './hustles.js';
 import { initTouch, isTouch, updateTouch, openEditor, isIOS, isStandalone } from './touch.js';
 import { updatePickups } from './pickups.js';
@@ -30,11 +29,18 @@ const SAVE_KEY = 'harborCityHustle_v2';
 const DAY_SECONDS = 16 * 60; // one in-game day lasts 16 real minutes
 const $ = (id) => document.getElementById(id);
 
-function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || null; } catch (e) { return null; } }
+function loadSave() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY)) || null, b = s && s.god && s.god.on && s.god.before;
+    // saved with the old god mode on: go back to what the player really owned
+    if (b) Object.assign(s, { money: b.money, inv: b.inv, cur: b.cur, ownedCars: b.owned, props: b.props, biz: b.biz });
+    return s;
+  } catch (e) { return null; }
+}
 function writeSave() {
   try {
     const P = G.player;
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: Math.floor(P.money), missionIndex: G.missions.index, inv: P.inv, cur: P.cur, god: G.god, tod: G.tod, quality: G.quality, settings: G.settings, look: G.careers.civLook ? null : P.look, ...G.careers.serialize(), ...G.hustles.serialize() }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: Math.floor(P.money), missionIndex: G.missions.index, inv: P.inv, cur: P.cur, tod: G.tod, quality: G.quality, settings: G.settings, look: G.careers.civLook ? null : P.look, ...G.careers.serialize(), ...G.hustles.serialize() }));
   } catch (e) { /* storage unavailable */ }
 }
 G.save = writeSave;
@@ -55,7 +61,7 @@ G.renderer = renderer; G.scene = scene; G.camera = camera;
 G.touch = isTouch;
 const saved = loadSave();
 if (G.touch && !(saved && saved.quality)) G.quality = 'low';
-if (saved) { if (saved.quality) G.quality = saved.quality; if (saved.settings) Object.assign(G.settings, saved.settings); if (saved.god) Object.assign(G.god, saved.god); }
+if (saved) { if (saved.quality) G.quality = saved.quality; if (saved.settings) Object.assign(G.settings, saved.settings); }
 
 let resScale = 1;
 function basePR() { return G.quality === 'high' ? Math.min(devicePixelRatio, 1.5) : G.quality === 'medium' ? Math.min(devicePixelRatio, 1) : 0.75; }
@@ -146,10 +152,6 @@ function setupSettings(root) {
   fps.onchange = () => { G.settings.fps = fps.checked; $('fps').style.display = fps.checked ? 'block' : 'none'; };
 }
 setupSettings(menu); setupSettings(pause);
-$('godToggle').checked = G.god.on;
-const showGod = () => { $('btnCheats').classList.toggle('hidden', !G.god.on); $('hint').textContent = (G.god.on ? 'K Cheats · ' : '') + 'J Phone · C Call car · M Map · Esc Pause'; };
-$('godToggle').onchange = () => { setGod($('godToggle').checked); showGod(); };
-showGod();
 for (const el of document.querySelectorAll('.version')) el.textContent = `Version ${VERSION}`;
 $('fps').style.display = G.settings.fps ? 'block' : 'none';
 $('btnPlay').textContent = saved ? 'CONTINUE' : 'PLAY';
@@ -208,7 +210,6 @@ $('btnIosTip').onclick = () => showIosTip();
 if (isIOS && G.touch && !isStandalone()) { let seen = null; try { seen = localStorage.getItem('hch_iosTip'); } catch (e) { /* ignore */ } if (!seen) setTimeout(showIosTip, 600); }
 if (isStandalone()) document.body.classList.add('standalone');
 $('btnResume').onclick = () => { if (!justOpened()) setPaused(false); };
-$('btnCheats').onclick = () => { if (justOpened()) return; setPaused(false); if (!player.dead) cheatMenu(); };
 $('btnSave').onclick = () => { if (justOpened()) return; writeSave(); G.hud.notify('Game saved', '#9fd0ff'); $('btnSave').textContent = 'SAVED ✓'; setTimeout(() => ($('btnSave').textContent = 'SAVE GAME'), 1200); };
 $('btnQuit').onclick = () => { if (justOpened()) return; writeSave(); location.reload(); };
 document.getElementById('mapClose').onclick = () => { if (!justOpened()) toggleMap(false); };
@@ -238,7 +239,7 @@ G.onWasted = () => {
   G.audio.wasted();
 };
 G.onBusted = () => {
-  if (player.dead || cheat('inv')) return;
+  if (player.dead) return;
   if (player.vehicle) player.exitVehicle(true);
   player.dead = true; deathT = 4; deathKind = 'busted';
   G.hud.bigMessage('BUSTED', '', '#4f8cff', 3.8);
@@ -303,7 +304,6 @@ function frame() {
   if (!G.paused && keyPressed('KeyP') && performance.now() - resumedAt > 800) setPaused(true);
   if (G.uiOpen && !G.mapOpen && keyPressed('Escape')) G.hud.closeMenu();
   if (keyPressed('KeyC') && !G.uiOpen && !G.paused && !player.dead) G.careers.carMenu();
-  if (keyPressed('KeyK') && G.god.on && !G.paused && !player.dead) { if (!G.uiOpen) cheatMenu(); else if (G.hud.menuTitle === 'CHEATS') G.hud.closeMenu(); }
   const menuOpen = G.paused || !!G.hud.menuBuild;
   if (menuOpen && !G.net) { try { updateTouch(); } catch (e) { /* keep running */ } renderer.render(scene, camera); endFrame(); return; }
 
@@ -313,12 +313,10 @@ function frame() {
   if (G.net) G.net.update(dt);
 
   if (player.dead) { if (!G.net) dt *= 0.45; deathT -= raw; if (deathT <= 0 && deathKind) respawnAfterDeath(); }
-  if (cheat('slow')) dt *= 0.35;
   G.time += dt;
-  if (!cheat('clock')) G.tod = (G.tod + (dt * 24) / DAY_SECONDS) % 24;
+  G.tod = (G.tod + (dt * 24) / DAY_SECONDS) % 24;
   G.prompt = null; G.hold = null;
 
-  updateGod();
   player.update(dt);
   updateVehicles(dt);
   manageTraffic(dt);

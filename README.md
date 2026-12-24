@@ -139,13 +139,6 @@ The controls are:
 
 Graphics default to Low for speed. Play in landscape.
 
-### God mode
-Tick **God mode** in the main menu, then press **K** (or the CHEATS button on phones and in the pause menu) to open the cheats.
-- On from the start: endless money, invincible, endless ammo, no wanted level, unbreakable vehicles, super speed, super jump and top rank. You also own every weapon, vehicle, home and business.
-- Optional: one-hit kills, explosive bullets, turbo, flying, moon gravity, slow motion and a stopped clock.
-- Spawn any vehicle, teleport anywhere, set your stars, join any side, win the current mission and change the time of day.
-- Switching god mode off gives you back the money, weapons, vehicles and homes you had before. Mission progress is kept.
-
 ### Multiplayer (beta)
 Play with 2 to 6 players. There is no server to host: the players' browsers connect directly to each other.
 1. One player (the host) opens **MULTIPLAYER** in the main or pause menu and presses **HOST A GAME**. The game shows a 6-digit code.
@@ -199,7 +192,6 @@ Choose **Easy**, **Medium** or **Hard** in Settings (main menu or pause menu):
 | V | Camera distance |
 | C | Call one of your cars or boats |
 | J | Phone: contracts, tips and waypoints to heists |
-| K | Cheats (with god mode on) |
 | M | Island map (click to set a waypoint) |
 | Esc / P | Pause |
 
@@ -234,7 +226,6 @@ js/interiors.js   walk-in houses and shops: rooms, stairs, doors, furniture
 js/islands.js     marinas, docks, island villages, lighthouse
 js/boats.js       boats, NPC and police boats, boat shop, ferry
 js/gps.js         map routes over roads and sea
-js/god.js         god mode and the cheats menu
 js/net.js         multiplayer (beta): shares players, people and cars
 js/rtc.js         direct browser connections, invite and reply codes
 js/room.js        6-digit game codes (uses lib/peerjs.min.js, MIT license)

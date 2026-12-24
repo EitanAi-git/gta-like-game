@@ -1,6 +1,6 @@
 // Vehicles: procedural models, arcade physics, collisions, damage and traffic AI.
 import * as THREE from 'three';
-import { G, cheat, newId } from './state.js';
+import { G, newId } from './state.js';
 import { clamp, wrapAngle, rand, pick, damp } from './util.js';
 import { collideCircle, groundHeight, neighbors, roadC, LANE, randomLaneSpot, SEA, LAND } from './world.js';
 import { explosion, crime } from './combat.js';
@@ -198,7 +198,7 @@ export class Vehicle {
     this.braking = false;
     if (thr > 0.01) {
       if (vF < -0.5) { vF = Math.min(0, vF + T.brake * thr * dt); this.braking = true; }
-      else { const k = this.driver === 'cop' ? this.speedK : this.driver === 'player' && cheat('turbo') ? 1.7 : 1; vF += T.accel * k * thr * Math.max(0, 1 - Math.pow(Math.max(vF, 0) / (T.maxSpeed * k), 2)) * dt; }
+      else { const k = this.driver === 'cop' ? this.speedK : 1; vF += T.accel * k * thr * Math.max(0, 1 - Math.pow(Math.max(vF, 0) / (T.maxSpeed * k), 2)) * dt; }
     } else if (thr < -0.01) {
       if (vF > 0.5) { vF = Math.max(0, vF + T.brake * thr * dt); this.braking = true; }
       else { vF += T.accel * 0.7 * thr * dt; vF = Math.max(vF, -T.maxSpeed * 0.3); }
@@ -270,8 +270,7 @@ export class Vehicle {
     if (this.ai && this.ai.onHit) this.ai.onHit(other);
   }
   damage(amount, src, ram = null) {
-    if (this.dead || (this.driver === 'player' && cheat('car'))) return;
-    if (src === 'player' && ram === null && cheat('onehit')) amount = Math.max(amount, 5000);
+    if (this.dead) return;
     if (!this.net) this.health -= amount;
     if (src === 'player' && this.isPolice) { if (ram !== null) G.wanted.copRam(ram, this); else if (amount > 15) crime('copcar', this.pos); }
     if (this.net) { if (ram === null) G.net.hitCar(this, amount, src); return; } // crashes are worked out by the game that runs it
@@ -286,7 +285,7 @@ export class Vehicle {
     if (this.m.red) { this.m.red.emissiveIntensity = 0; this.m.blue.emissiveIntensity = 0; }
   }
   explode(src = this.lastSrc) {
-    if (this.net || this.dead || (this.driver === 'player' && cheat('car'))) return;
+    if (this.net || this.dead) return;
     this.scorch();
     this.vx += (Math.random() - 0.5) * 3; this.vz += (Math.random() - 0.5) * 3;
     explosion(this.pos.clone().setY(this.pos.y + 0.8), 9, src === 'player' || src === 'peer' ? src : 'npc', this);

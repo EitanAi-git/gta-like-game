@@ -1,7 +1,7 @@
 // Global game state shared between modules (avoids long import chains).
 
 // Shown at the bottom of the main and pause menus: raise it with every update
-export const VERSION = '1.15';
+export const VERSION = '1.16';
 
 // Ignore taps for a moment after a menu opens: on phones the finger that opened it is still down,
 // and lifting it would otherwise "click" whatever button appeared underneath (e.g. RESUME).
@@ -20,9 +20,6 @@ export const DIFFICULTY = {
 // `cop` = how strong police are when they are after the player (police allies are not affected).
 export function diff() { return DIFFICULTY[G.settings.difficulty] || DIFFICULTY.medium; }
 
-// God mode (js/god.js): is this cheat switched on right now?
-export const cheat = (k) => G.god.on && !!G.god.opts[k];
-
 let lastId = 0;
 export const newId = () => ++lastId; // stable ids for people and vehicles
 
@@ -40,7 +37,6 @@ export const G = {
   cam: { yaw: 0, pitch: 0.28, dist: 1, aim: 0, lastMouse: -10, shake: 0, mode: 1, fov: 72 },
   settings: { sens: 1, invertY: false, volume: 0.7, touchSteer: 'camera', difficulty: 'medium' },
   waypoint: null,
-  god: { on: false, opts: {}, before: null },
   net: null,          // js/net.js: set while playing with others
   inputOff: false,    // online: a menu is open but the world keeps going
   stats: { kills: 0, robberies: 0, carsStolen: 0 },

@@ -3,7 +3,7 @@
 // created and shares the ones near other players; the others see them as copies ("puppets", with .net set).
 // Hits on a puppet are sent to the game that runs it. Messages from others are never trusted: all values are checked.
 import * as THREE from 'three';
-import { VERSION, G, cheat } from './state.js';
+import { VERSION, G } from './state.js';
 import { clamp, wrapAngle, lerp } from './util.js';
 import { Link, unpack } from './rtc.js';
 import { Room, knock } from './room.js';
@@ -13,8 +13,8 @@ import { seatChar } from './boats.js';
 import { Character } from './character.js';
 import { WEAPONS, WEAPON_ORDER, explosion, tracer, muzzleFlash, fireRocket, crime } from './combat.js';
 import { spawnPickup } from './pickups.js';
-import { teleport } from './god.js';
-import { lineOfSight, GANGS, SEA } from './world.js';
+import { clearSpot } from './careers.js';
+import { lineOfSight, groundHeight, updateWorld, GANGS, SEA } from './world.js';
 
 export const MAX_PLAYERS = 6;
 const COLORS = ['#ffd23f', '#5ec8ff', '#7dff8a', '#ff8f6b', '#d59bff', '#ff9ecb'];
@@ -373,7 +373,7 @@ export class Net {
       if (src !== 'peer') this.send(['hurt', r1(Math.min(dmg, 400)), fl, mine ? 1 : 0], p.net.id);
       return;
     }
-    if (mine) { if (cheat('onehit')) dmg = 9999; p.crimeFromPlayer(p.health - dmg <= 0, opts); if (p.health - dmg <= 0 && p.health > 0) G.stats.kills++; }
+    if (mine) { p.crimeFromPlayer(p.health - dmg <= 0, opts); if (p.health - dmg <= 0 && p.health > 0) G.stats.kills++; }
     p.health -= dmg; if (!opts.explosion) this.send(['h', p.net.id, r1(Math.min(dmg, 9999)), fl, mine ? 1 : 0], p.net.peer.id);
   }
   stunPed(p, kind, t, src) {
@@ -388,7 +388,15 @@ export class Net {
   boom(p, r, src) { if (this.nearPeer(p.x, p.z, 350)) this.send(['b', r1(p.x), r1(p.y), r1(p.z), r1(r), src === 'player' ? 1 : 0]); }
   loot(to, type, x, z, amount, o) { this.send(['drop', type, r1(x), r1(z), amount, o.weapon || '', r1(o.y)], to); }
   died() { const h = this.lastHit; const by = h && now() - h.t < 6 ? h.id : -1; this.lastHit = null; this.send(['died', by]); const k = this.peers.get(by); if (k) G.hud.notify(`${k.name} wasted you`, k.color); }
-  goTo(id) { const p = this.peers.get(id); if (p && p.known) teleport(p.pos.x, p.pos.z, p.name); }
+  goTo(id) { // join a friend, with your car if you're in one
+    const p = this.peers.get(id), me = P(); if (!p || !p.known) return;
+    const v = me.vehicle && !me.vehicle.T.boat ? me.vehicle : null; if (me.vehicle && !v) me.exitVehicle(true);
+    const s = clearSpot(p.pos.x, p.pos.z, v ? v.T.len / 2 + 0.4 : 0.6, v ? 5 : 2.5, 120) || p.pos, y = groundHeight(s.x, s.z);
+    if (v) { v.pos.set(s.x, y, s.z); v.vx = v.vz = 0; }
+    me.pos.set(s.x, y, s.z); me.vx = me.vz = me.vy = 0;
+    G.camera.position.set(s.x - Math.sin(G.cam.yaw) * 5, y + 3, s.z - Math.cos(G.cam.yaw) * 5); updateWorld(G.camera.position, G.camera.far, true); // load the streets there before the next frame
+    G.hud.closeMenu(); G.hud.notify(`You're with ${p.name}`, p.color);
+  }
   blips() { const out = []; for (const p of this.peers.values()) if (p.known) out.push({ x: p.pos.x, z: p.pos.z, color: p.color, icon: p.name[0].toUpperCase(), edge: true }); return out; }
   placeTags() { for (const p of this.peers.values()) p.placeTag(); }
   ping() { let s = 0, n = 0; for (const p of this.peers.values()) if (p.ping !== null) { s += p.ping; n++; } return n ? Math.round(s / n) : null; }
@@ -444,7 +452,7 @@ const ON = {
   p(p, m) { // where a player is
     p.clock(num(m[1], 0, 1e9)); const t = num(m[1], 0, 1e9);
     p.track.push(t, num(m[2]), num(m[3], -100, 2000), num(m[4]), num(m[5], -10, 10), num(m[6], 0, 200));
-    if (!p.known) { p.known = true; p.track.at(t, S); p.ped.pos.set(S.x, S.y, S.z); this.onchange(); if (this.toHost && p.id === 0) { this.toHost = false; if (!G.missions.active) teleport(S.x + 2.5, S.z, p.name); } }
+    if (!p.known) { p.known = true; p.track.at(t, S); p.ped.pos.set(S.x, S.y, S.z); this.onchange(); if (this.toHost && p.id === 0) { this.toHost = false; if (!G.missions.active) this.goTo(0); } }
     p.flags = int(m[7], 0, 127); p.cur = WEAPON_ORDER[m[8]] || 'fists'; p.health = num(m[9], 0, 200);
     const r = m[10], own = Array.isArray(r) && r[0] === p.id;
     if (own && Array.isArray(m[11])) p.ride = this.gotVehicle(p, t, m[11], p) || null;
