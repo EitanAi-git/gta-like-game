@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { VERSION, G, cheat } from './state.js';
 import { clamp, wrapAngle, lerp } from './util.js';
 import { Link, unpack } from './rtc.js';
+import { Room, knock } from './room.js';
 import { Ped, scareNear } from './peds.js';
 import { TYPES, makeVehicle, TrafficAI } from './vehicle.js';
 import { seatChar } from './boats.js';
@@ -117,7 +118,7 @@ const P = () => G.player;
 
 export class Net {
   constructor() {
-    this.on = false; this.isHost = false; this.id = 0; this.peers = new Map(); this.links = new Map(); this.invites = new Map(); this.pvp = true;
+    this.on = false; this.isHost = false; this.id = 0; this.peers = new Map(); this.links = new Map(); this.invites = new Map(); this.pvp = true; this.room = null; this.joining = 0;
     this.sent = new Map(); this.tP = this.tE = this.tS = 0; this.lastHit = null; this.onchange = () => {}; this.log = { in: 0, out: 0 };
   }
   get count() { return this.peers.size + 1; }
@@ -138,35 +139,71 @@ export class Net {
     if (rep.type === 'invite') throw new Error('That\'s an invite, not a reply. Your friend opens the invite and sends you back a reply code.');
     const l = this.invites.get(rep.key); if (!l) throw new Error('That reply is for an older invite. Send a new invite.');
     if (this.count >= MAX_PLAYERS) throw new Error('The game is full.');
+    const p = this.welcome(l); l.accept(rep).catch(() => l.close()); return p;
+  }
+  // host: wait for a new connection to say who it is, then let them in
+  welcome(l) {
     return new Promise((ok, no) => {
-      const t = setTimeout(() => { l.close(); no(new Error('Couldn\'t connect. Send a new invite and try again. Some school, work and mobile networks block this.')); }, 25000);
-      l.onclose = () => { clearTimeout(t); this.invites.delete(l.key); no(new Error('The connection closed. Send a new invite.')); };
+      const t = setTimeout(() => { l.close(); no(new Error('Couldn\'t connect. Try again. Some school, work and mobile networks block this.')); }, 25000);
+      l.onclose = () => { clearTimeout(t); this.invites.delete(l.key); no(new Error('The connection closed. Try again.')); };
       l.onmessage = (m) => { // first message: who they are
         if (m[0] !== 'hi') return;
         clearTimeout(t); this.invites.delete(l.key);
         const why = m[1] !== VERSION ? `Different game versions: the host has ${VERSION}, you have ${text(m[1], 8)}. Both reload the page.` : this.count >= MAX_PLAYERS ? 'The game is full.' : null;
-        if (why) { l.send(['no', why]); setTimeout(() => l.close(), 500); no(new Error(why)); return; }
+        if (why) { l.onclose = () => {}; l.send(['no', why]); setTimeout(() => l.close(), 500); no(new Error(why)); return; }
         let id = 1; while (this.peers.has(id)) id++;
-        this.start(0);
+        this.isHost = true; this.start(0);
         const list = [[0, this.name, P().look], ...[...this.peers.values()].map((p) => [p.id, p.name, p.look])];
         l.send(['ok', id, list, this.pvp, G.tod]);
         this.links.set(id, l); l.onmessage = (q) => this.relay(id, q); l.onclose = () => this.left(id);
         this.add(id, m[2], m[3]); this.send(['in', id, cleanName(m[2]), cleanLook(m[3])], -1, false, id);
         ok(this.peers.get(id));
       };
-      l.accept(rep).catch(() => { clearTimeout(t); no(new Error('That reply code didn\'t work. Send a new invite.')); });
     });
   }
+  // ---- 6-digit codes ----
+  async host(name) { // open a game and get its code
+    this.name = cleanName(name); if (this.room) return this.room.code;
+    if (this.on && !this.isHost) throw new Error('Leave the game you are in first.');
+    const room = new Room((hello) => this.answer(hello), () => this.onchange());
+    const code = await room.open(); this.room = room; this.isHost = true; return code;
+  }
+  async answer(hello) { // a friend typed our code
+    if (this.count >= MAX_PLAYERS) throw new Error(`The game is full (${MAX_PLAYERS} players).`);
+    if (this.joining >= MAX_PLAYERS) throw new Error('Several players are joining right now. Try again in a moment.');
+    const inv = unpack(hello); if (!inv || inv.type !== 'invite') throw new Error('Something went wrong. Reload the page and try again.');
+    const l = new Link(); this.joining++; this.welcome(l).catch(() => {}).finally(() => this.joining--);
+    return l.reply(inv);
+  }
+  async joinCode(code, name) {
+    if (this.on || this.room) throw new Error('Leave the game you are in first.');
+    this.name = cleanName(name); this.isHost = false; if (this.trying) this.trying.close();
+    const l = (this.trying = new Link()), done = this.arrive(l);
+    try {
+      const rep = unpack(await knock(code, await l.invite())); if (!rep || rep.type !== 'reply' || rep.key !== l.key) throw new Error('Something went wrong. Try again.');
+      await l.accept(rep);
+    } catch (e) { l.close(); if (this.trying === l) this.trying = null; throw e; }
+    const t = setTimeout(() => l.fail('Found the game, but couldn\'t connect to it. Some school, work and mobile networks block this. Try other Wi-Fi.'), 20000);
+    try { await done; } finally { clearTimeout(t); }
+  }
+  closeRoom() { if (this.room) { this.room.close(); this.room = null; } }
+  async newCode() { this.closeRoom(); return this.host(this.name); }
+  kick(id) { const l = this.links.get(id); if (!this.isHost || !l) return; l.send([0, ['kick']]); l.onclose = () => {}; this.left(id); setTimeout(() => l.close(), 200); }
   async join(str, name) { // returns { code, done }: the reply for the host, and a promise for when it connects
     const inv = unpack(str); if (!inv) throw new Error('That doesn\'t look like a full invite. Copy all of it and try again.');
     if (inv.type !== 'invite') throw new Error('That\'s a reply code. The host pastes it, not you.');
     if (this.on) throw new Error('Leave the game you are in first.');
     this.name = cleanName(name); this.isHost = false; if (this.trying) this.trying.close();
-    const l = (this.trying = new Link()), done = new Promise((ok, no) => {
+    const l = (this.trying = new Link()), done = this.arrive(l);
+    return { code: await l.reply(inv), done };
+  }
+  arrive(l) { // guest: a promise for when the host lets us in
+    const done = new Promise((ok, no) => {
+      l.fail = (why) => { no(new Error(why)); l.close(); };
       l.onopen = () => l.send(['hi', VERSION, this.name, P().look]);
-      l.onclose = () => no(new Error('The connection closed. Ask for a new invite.'));
+      l.onclose = () => { if (this.trying === l) this.trying = null; no(new Error('The connection closed. Try again.')); };
       l.onmessage = (m) => {
-        if (m[0] === 'no') { no(new Error(text(m[1], 160))); return; }
+        if (m[0] === 'no') { l.fail(text(m[1], 160)); return; }
         if (m[0] !== 'ok' || !Array.isArray(m[2])) return;
         this.trying = null; this.links.set(0, l); this.start(int(m[1], 1, MAX_PLAYERS - 1)); this.pvp = !!m[3]; G.tod = num(m[4], 0, 24); this.toHost = true;
         l.onmessage = (q) => this.handle(q[0], q[1]); l.onclose = () => this.ended('The host left. You\'re playing alone now.');
@@ -174,8 +211,7 @@ export class Net {
         ok();
       };
     });
-    done.catch(() => {});
-    return { code: await l.reply(inv), done };
+    done.catch(() => {}); return done;
   }
   start(id) {
     if (this.on) return;
@@ -210,10 +246,11 @@ export class Net {
   ended(msg) {
     if (!this.on) return;
     this.on = false; G.net = null; for (const l of [...this.links.values()]) { l.onclose = () => {}; l.close(); }
-    this.links.clear(); for (const p of this.peers.values()) p.remove(); this.peers.clear(); this.tidy(); this.lastHit = null; this.isHost = false; this.toHost = false;
+    this.links.clear(); for (const p of this.peers.values()) p.remove(); this.peers.clear(); this.tidy(); this.lastHit = null; this.isHost = !!this.room; this.toHost = false; // a host's code keeps working
     if (msg) { G.hud.notify(msg, '#ffb070'); this.message = msg; } this.onchange();
   }
   leave() {
+    this.closeRoom();
     for (const l of [...this.invites.values()]) l.close(); if (this.trying) { this.trying.close(); this.trying = null; }
     if (this.isHost) this.send(['end']); else this.send(['bye'], 0);
     const links = [...this.links.values()]; for (const l of links) l.onclose = () => {};
@@ -230,7 +267,7 @@ export class Net {
   }
   relay(from, q) { // host: pass a guest's message on, stamped with who sent it
     const [to, m] = q; if (!Array.isArray(m) || !Number.isInteger(to)) return;
-    if (['in', 'out', 'w', 'end', 'ok', 'no'].includes(m[0])) return; // only the host may send these
+    if (['in', 'out', 'w', 'end', 'ok', 'no', 'kick'].includes(m[0])) return; // only the host may send these
     if (to === -1 || to === 0) this.handle(from, m);
     if (to === 0) return;
     const fast = m[0] === 'p' || m[0] === 'e', s = JSON.stringify([from, m]);
@@ -243,6 +280,7 @@ export class Net {
       if (from === 0 && !this.isHost) {
         if (m[0] === 'in') return this.add(int(m[1], 0, MAX_PLAYERS - 1), m[2], m[3]);
         if (m[0] === 'out') return this.left(m[1]);
+        if (m[0] === 'kick') return this.ended('The host removed you from the game.');
         if (m[0] === 'end') return this.ended('The host ended the game. You\'re playing alone now.');
         if (m[0] === 'w') { const t = num(m[1], 0, 24); if (Math.abs(t - G.tod) > 0.05) G.tod = t; if (this.pvp !== !!m[2]) { this.pvp = !!m[2]; this.onchange(); } return; }
       }

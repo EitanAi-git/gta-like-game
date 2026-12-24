@@ -147,16 +147,16 @@ Tick **God mode** in the main menu, then press **K** (or the CHEATS button on ph
 - Switching god mode off gives you back the money, weapons, vehicles and homes you had before. Mission progress is kept.
 
 ### Multiplayer (beta)
-Play with 2 to 6 players. It needs nothing except the hosted page: the players' browsers connect directly to each other.
-1. One player (the host) opens **MULTIPLAYER** in the main or pause menu, presses **INVITE A FRIEND** and sends the link to one friend.
-2. The friend opens the link, presses **JOIN** and sends the reply code back.
-3. The host pastes the reply and presses **CONNECT**. Use **INVITE ANOTHER** for the next friend.
+Play with 2 to 6 players. There is no server to host: the players' browsers connect directly to each other.
+1. One player (the host) opens **MULTIPLAYER** in the main or pause menu and presses **HOST A GAME**. The game shows a 6-digit code.
+2. Everyone else opens **MULTIPLAYER**, types the code and presses **JOIN**. The same code works for all of them while the host's game is open.
 
 - You share the same streets, people, cars, explosions and time of day. You can ride in each other's cars, and press **GO TO** in the multiplayer menu to join someone.
 - Everyone keeps their own money, missions, wanted level and save. The host chooses whether players can hurt each other.
 - The world keeps running while you're in a menu. If the host leaves, the game carries on as single player for everyone else.
 - The host's device passes everything on, so a computer with good Wi-Fi should host. Everyone needs the same game version.
-- An invite contains your internet address: only send it to people you trust. Public STUN servers (Google, Cloudflare) tell each browser its own address; no game data goes through them.
+- The free public PeerJS service (`0.peerjs.com`) looks up the 6-digit codes, and public STUN servers (Google, Cloudflare) tell each browser its own address. They help players connect; no game data goes through them. If PeerJS is down, the menu offers an invite link instead.
+- Players can see each other's internet address: only share your code with people you trust. The host can remove a player, which also changes the code.
 - Some school, work and mobile networks block direct connections.
 - Not shared yet: police helicopters, shop clerks, and arresting a suspect from a friend's game.
 
@@ -237,6 +237,7 @@ js/gps.js         map routes over roads and sea
 js/god.js         god mode and the cheats menu
 js/net.js         multiplayer (beta): shares players, people and cars
 js/rtc.js         direct browser connections, invite and reply codes
+js/room.js        6-digit game codes
 js/netui.js       multiplayer menu
 js/crime.js       crimes committed by NPCs, suspects and arrests
 js/textures.js    procedural canvas textures

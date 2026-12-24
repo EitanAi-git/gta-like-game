@@ -149,7 +149,7 @@ export class HUD {
     this.starEls.forEach((s, i) => { s.className = i < W.stars ? (on ? 'on' : 'on dim') : ''; });
     el.stars.classList.toggle('visible', W.stars > 0);
     if (G.careers) { el.career.textContent = G.careers.label(); el.career.style.color = G.careers.labelColor(); }
-    const N = G.net, ms = N && N.ping(); el.net.textContent = N ? `BETA · ${N.count} PLAYERS${ms === null ? '' : ` · ${ms} ms`}` : '';
+    const N = G.net, ms = N && N.ping(); el.net.textContent = N ? `BETA · ${N.count} PLAYERS${ms === null ? '' : ` · ${ms} ms`}` : G.roomCode ? `BETA · CODE ${G.roomCode}` : '';
     // bars
     el.hp.style.width = clamp(P.health, 0, 100) + '%';
     el.hp.classList.toggle('low', P.health < 30);

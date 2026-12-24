@@ -170,10 +170,11 @@
     <div id="mpHome">
       <p class="dim">Play together with 2 to 6 players. Everyone keeps their own money, cars and missions.</p>
       <label class="mpRow">Your name <input id="mpName" type="text" maxlength="14" autocomplete="off" spellcheck="false"></label>
-      <div class="buttons"><button id="mpInvite" class="btn big">INVITE A FRIEND</button></div>
-      <p>Got an invite from a friend? Paste it here:</p>
-      <textarea id="mpInviteIn" rows="2" spellcheck="false" autocomplete="off" placeholder="Paste the invite link"></textarea>
-      <div class="buttons"><button id="mpJoin" class="btn">JOIN</button></div>
+      <div class="buttons"><button id="mpHostBtn" class="btn big">HOST A GAME</button></div>
+      <p>Got a code from a friend?</p>
+      <div class="mpCodeRow"><input id="mpCodeIn" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="000 000"><button id="mpJoin" class="btn big">JOIN</button></div>
+      <p class="dim">Players connect directly to each other, so their internet addresses are visible to each other. Only play with people you trust.</p>
+      <div class="buttons"><button id="mpInvite" class="btn hidden">USE AN INVITE LINK INSTEAD</button></div>
     </div>
     <div id="mpHost">
       <p><b>1.</b> Send this invite to <b>one</b> friend. It has your internet address in it, so only send it to people you trust.</p>
@@ -191,9 +192,10 @@
       <p class="dim">Keep this page open while you wait.</p>
     </div>
     <div id="mpGame">
+      <div id="mpRoom"><div>Tell your friends this code:</div><div id="mpCode"></div><div class="buttons"><button id="mpCopyCode" class="btn">COPY CODE</button><button id="mpNewCode" class="btn">NEW CODE</button></div></div>
       <div id="mpList"></div>
       <label class="chk mpPvp"><input id="mpPvp" type="checkbox"> Players can hurt each other</label>
-      <div class="buttons"><button id="mpPlay" class="btn big">PLAY</button><button id="mpMore" class="btn">INVITE ANOTHER</button><button id="mpLeave" class="btn">LEAVE GAME</button></div>
+      <div class="buttons"><button id="mpPlay" class="btn big">PLAY</button><button id="mpLeave" class="btn">LEAVE GAME</button></div>
     </div>
     <div class="buttons"><button id="mpBack" class="btn">BACK</button></div>
   </div>

@@ -196,3 +196,5 @@ html, body { height: 100%; }
 #netInfo { font-family: var(--ui); font-weight: 700; font-size: 14px; color: #9fd0ff; text-shadow: 1px 1px 2px #000; }
 body.mpOpen #rotate { display: none !important; }
 .nameTag { position: absolute; left: 0; top: 0; font-family: var(--ui); font-weight: 700; font-size: 17px; white-space: nowrap; text-shadow: 0 0 3px #000, 1px 1px 2px #000; will-change: transform; }
+#mp .mpCodeRow { display: flex; gap: 12px; } #mp #mpCodeIn { flex: 1; min-width: 0; font: 32px var(--font); letter-spacing: 5px; text-align: center; padding: 6px; }
+#mpRoom { text-align: center; font-size: 18px; margin-top: 6px; } #mpRoom .buttons { justify-content: center; } #mpCode { font: 72px/1.05 var(--font); letter-spacing: 8px; color: var(--gold); user-select: text; -webkit-user-select: text; } #mpCode.off { opacity: 0.35; }
