@@ -90,8 +90,8 @@
   <div class="panel wide">
     <div class="logo">HARBOR CITY <span>HUSTLE</span></div>
     <div class="tag">An open-world crime sandbox · works with keyboard &amp; mouse or touch</div>
-    <div id="missionProgress"></div>
-    <div class="buttons"><button id="btnPlay" class="btn big">PLAY</button><button id="btnNew" class="btn">NEW GAME</button><button class="btn btnMulti">MULTIPLAYER <span class="beta">BETA</span></button><button id="btnCustomize2" class="btn touchOnlyBtn">CUSTOMIZE CONTROLS</button><button id="btnIosTip" class="btn iosOnlyBtn">FULLSCREEN HELP</button></div>
+    <div id="missionProgress"></div><div id="accNote"></div>
+    <div class="buttons"><button id="btnPlay" class="btn big">PLAY</button><button id="btnNew" class="btn">NEW GAME</button><button class="btn btnMulti">MULTIPLAYER <span class="beta">BETA</span></button><button id="btnAccount" class="btn">LOG IN / GUEST</button><button id="btnCustomize2" class="btn touchOnlyBtn">CUSTOMIZE CONTROLS</button><button id="btnIosTip" class="btn iosOnlyBtn">FULLSCREEN HELP</button></div>
     <div class="cols">
       <div class="settings">
         <h3>Settings</h3>
@@ -159,6 +159,39 @@
       <label class="touchOnly">Touch steering <select class="q-steer"><option value="camera">Point where to go</option><option value="classic">Classic (steer + gas)</option></select></label>
     </div>
     <div class="version"></div>
+  </div>
+</div>
+
+<div id="acc" class="hidden overlay">
+  <div class="panel">
+    <div class="logo small">ACCOUNT</div>
+    <div id="accStatus" class="mpNote"></div>
+    <div id="accHome">
+      <p>With an account, your progress follows you to any device.</p>
+      <div class="buttons"><button id="accLogin" class="btn big">LOG IN</button><button id="accSignup" class="btn big">SIGN UP</button></div>
+      <p>Or play as a guest. You can join multiplayer, and your progress stays on this device only.</p>
+      <label class="mpRow">Guest name <input id="accGuestName" type="text" maxlength="14" autocomplete="off" spellcheck="false"></label>
+      <div class="buttons"><button id="accGuest" class="btn">PLAY AS GUEST</button></div>
+    </div>
+    <form id="accForm" class="hidden" novalidate>
+      <h3 id="accTitle">Log in</h3>
+      <label class="mpRow">Username <input id="accUser" type="text" maxlength="14" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      <label class="mpRow">Password <input id="accPass" type="password" maxlength="72" autocomplete="current-password"></label>
+      <label class="mpRow accUp">Password again <input id="accPass2" type="password" maxlength="72" autocomplete="new-password"></label>
+      <p class="dim accUp">Don't use your real name. Remember your password: there's no email, so it can't be reset from here. Other players see your username.</p>
+      <div class="buttons"><button id="accGo" type="submit" class="btn big">LOG IN</button></div>
+    </form>
+    <div id="accIn" class="hidden">
+      <p>Logged in as <b id="accWho"></b></p>
+      <p id="accSaved" class="dim"></p>
+      <div class="buttons"><button id="accOut" class="btn">LOG OUT</button></div>
+    </div>
+    <div id="accPick" class="hidden">
+      <p>You played on two devices, so there are two saves. Which one do you want? The other one is replaced.</p>
+      <p><b>On your account:</b> <span id="accCloud"></span></p><div class="buttons"><button id="accUseCloud" class="btn">USE ACCOUNT SAVE</button></div>
+      <p><b>On this device:</b> <span id="accDevice"></span></p><div class="buttons"><button id="accUseDevice" class="btn">USE THIS DEVICE</button></div>
+    </div>
+    <div class="buttons"><button id="accBack" class="btn">BACK</button></div>
   </div>
 </div>
 

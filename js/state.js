@@ -1,7 +1,7 @@
 // Global game state shared between modules (avoids long import chains).
 
 // Shown at the bottom of the main and pause menus: raise it with every update
-export const VERSION = '1.16';
+export const VERSION = '1.17';
 
 // Ignore taps for a moment after a menu opens: on phones the finger that opened it is still down,
 // and lifting it would otherwise "click" whatever button appeared underneath (e.g. RESUME).

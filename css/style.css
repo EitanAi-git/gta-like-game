@@ -182,6 +182,10 @@ html, body { height: 100%; }
 #iosTip { z-index: 32; background: rgba(5,6,9,0.96); }
 #touchEditor.bottom { top: auto; bottom: calc(8px + env(safe-area-inset-bottom)); }
 
+/* ---------- accounts ---------- */
+#acc p { margin: 10px 0 6px; } #acc .dim { color: #9aa3b0; font-size: 15px; } #acc .buttons { margin: 10px 0; } #acc .mpRow { margin: 8px 0; }
+#acc input { background: #1b1e24; color: #fff; border: 1px solid #444; border-radius: 4px; padding: 8px; font: 16px var(--ui); user-select: text; -webkit-user-select: text; }
+#accNote { color: #9fd0ff; font-size: 15px; } #btnAccount { text-transform: none; } #mpName[readonly] { opacity: 0.6; }
 /* ---------- multiplayer (beta) ---------- */
 .beta { display: inline-block; font-family: var(--ui); font-weight: 700; font-size: 13px; letter-spacing: 1px; line-height: 1; padding: 3px 6px; border-radius: 4px; background: #2f7fb8; color: #fff !important; vertical-align: middle; text-shadow: none; }
 #mp p { margin: 10px 0 6px; } #mp .dim { color: #9aa3b0; font-size: 15px; } #mp .buttons { margin: 10px 0; }

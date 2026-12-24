@@ -24,6 +24,7 @@ import { HUD } from './hud.js';
 import { GameAudio } from './audio.js';
 import { fmtMoney, pick } from './util.js';
 import { initNetUI } from './netui.js';
+import { account, initAccountUI } from './account.js';
 
 const SAVE_KEY = 'harborCityHustle_v2';
 const DAY_SECONDS = 16 * 60; // one in-game day lasts 16 real minutes
@@ -41,6 +42,7 @@ function writeSave() {
   try {
     const P = G.player;
     localStorage.setItem(SAVE_KEY, JSON.stringify({ money: Math.floor(P.money), missionIndex: G.missions.index, inv: P.inv, cur: P.cur, tod: G.tod, quality: G.quality, settings: G.settings, look: G.careers.civLook ? null : P.look, ...G.careers.serialize(), ...G.hustles.serialize() }));
+    account.changed();
   } catch (e) { /* storage unavailable */ }
 }
 G.save = writeSave;
@@ -181,7 +183,7 @@ function goFullscreen() {
   }
 }
 $('btnPlay').onclick = startGame;
-$('btnNew').onclick = () => { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } location.reload(); };
+$('btnNew').onclick = () => { try { localStorage.removeItem(SAVE_KEY); account.changed(); } catch (e) { /* ignore */ } location.reload(); };
 let resumedAt = 0;
 function setPaused(p) {
   if (!G.started) return;
@@ -210,8 +212,8 @@ $('btnIosTip').onclick = () => showIosTip();
 if (isIOS && G.touch && !isStandalone()) { let seen = null; try { seen = localStorage.getItem('hch_iosTip'); } catch (e) { /* ignore */ } if (!seen) setTimeout(showIosTip, 600); }
 if (isStandalone()) document.body.classList.add('standalone');
 $('btnResume').onclick = () => { if (!justOpened()) setPaused(false); };
-$('btnSave').onclick = () => { if (justOpened()) return; writeSave(); G.hud.notify('Game saved', '#9fd0ff'); $('btnSave').textContent = 'SAVED ✓'; setTimeout(() => ($('btnSave').textContent = 'SAVE GAME'), 1200); };
-$('btnQuit').onclick = () => { if (justOpened()) return; writeSave(); location.reload(); };
+$('btnSave').onclick = () => { if (justOpened()) return; writeSave(); account.push(); G.hud.notify('Game saved', '#9fd0ff'); $('btnSave').textContent = 'SAVED ✓'; setTimeout(() => ($('btnSave').textContent = 'SAVE GAME'), 1200); };
+$('btnQuit').onclick = async () => { if (justOpened()) return; writeSave(); $('btnQuit').textContent = 'SAVING…'; await Promise.race([account.push(), new Promise((r) => setTimeout(r, 2500))]); location.reload(); };
 document.getElementById('mapClose').onclick = () => { if (!justOpened()) toggleMap(false); };
 document.getElementById('mapClear').onclick = () => { if (justOpened()) return; G.waypoint = null; G.hud.drawBigMap(); };
 function toggleMap(on) {
@@ -227,6 +229,8 @@ initNetUI({
   back: () => { (G.started ? pause : menu).classList.remove('hidden'); markOpened(); },
   hide: () => { menu.classList.add('hidden'); pause.classList.add('hidden'); if (G.started) { G.paused = true; releaseLock(); } },
 });
+
+initAccountUI({ back: () => { menu.classList.remove('hidden'); markOpened(); }, hide: () => menu.classList.add('hidden') });
 
 // ---------- death & arrest ----------
 let deathT = 0, deathKind = null;
