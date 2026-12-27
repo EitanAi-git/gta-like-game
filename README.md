@@ -218,7 +218,7 @@ These keep the frame rate smooth:
 - Traffic and crowds spawn and despawn around the player.
 - If the frame rate drops below 45 FPS, the game lowers its render resolution automatically.
 - The **Graphics** setting has Low, Medium and High levels, which change shadows, render resolution and view distance.
-- **Ultra** (for strong PCs) is a separate graphics mode: real clouds, haze that matches the sky, waves with reflections and foam, leafy trees and grass that move in the wind, detailed ground and roads, windows with rooms behind them, contact shadows, light shafts, soft glow and a film-style finish. Motion blur has its own switch. Low, Medium and High are not affected by it. The strength of every effect is set in `CFG` at the top of `js/ultra.js`.
+- **Ultra** is a separate graphics mode: real clouds, haze that matches the sky, waves with reflections and foam, leafy trees and grass that move in the wind, detailed ground and roads, windows with rooms behind them, contact shadows, light shafts, soft glow and a film-style finish. Motion blur has its own switch. Low, Medium and High are not affected by it. The strength of every effect is set in `CFG` at the top of `js/ultra.js`.
 - Ultra is remembered per device, so logging in on a phone never switches it on there.
 
 ## Project layout
