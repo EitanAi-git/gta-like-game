@@ -730,7 +730,7 @@ export function buildWorld(scene) {
   }
 
   G.world = { poi, parkingSpots, chunks, windowMats: Object.values(facadeMats), lampHeadMat, poolMat,
-    mats: { facadeMats, roofMat, propMat, swMat, roadMat, interMat, treeMat, treeG, palmG, lampG, lampMat, headG } };
+    mats: { facadeMats, roofMat, propMat, swMat, grassMat, roadMat, interMat, treeMat, treeG, palmG, lampG, lampMat, headG } };
   buildCountry(scene);
   updateTerrain({ x: 0, z: 0 }, 520, true);
   return G.world;

@@ -93,7 +93,7 @@ export class Sky {
 
   setQuality(q) {
     this.sun.castShadow = q !== 'low';
-    const s = q === 'high' ? 2048 : 1024;
+    const s = q === 'ultra' ? 4096 : q === 'high' ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== s) {
       this.sun.shadow.mapSize.set(s, s);
       if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }

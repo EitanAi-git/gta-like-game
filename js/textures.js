@@ -25,7 +25,7 @@ export function toTex(c, srgb = true) {
 }
 
 // Facades: texture covers 8 window columns x 8 floors = 32m x 24m.
-const STYLES = {
+export const STYLES = {
   glass:    { wall: '#28313b', win: ['#4f6f8f', '#8db3d4'], ix: 3, iy: 4, frame: null },
   office:   { wall: '#b8b2a6', win: ['#2c3b4b', '#4d6378'], ix: 12, iy: 15, frame: '#d8d2c6' },
   brick:    { wall: '#8b4a37', win: ['#22282f', '#38424c'], ix: 17, iy: 14, frame: '#e9e2d4', brick: true },

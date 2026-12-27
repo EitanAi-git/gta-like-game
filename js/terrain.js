@@ -41,6 +41,16 @@ export function groundAt(x, z) {
   const a = H[o], b = H[o + 1], c = H[o + SB + 1], d = H[o + SB];
   return u >= v ? a + (b - a) * u + (c - b) * v : a + (d - a) * v + (c - d) * u;
 }
+// Ultra graphics: ground heights on the tile grid, for the water. Only tiles that are ready; true if some are missing.
+export function heightGrid(out, gi, gj, n, enc) {
+  let miss = false, T = null, key = null; const none = enc(-14);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const a = gi + i, b = gj + j, ti = Math.floor(a / S), tj = Math.floor(b / S), k = tkey(ti, tj);
+    if (k !== key) { key = k; T = ti < 0 || tj < 0 || ti >= NT || tj >= NT ? null : hcache.get(k) || null; if (!T) miss = true; }
+    out[j * n + i] = T ? enc(T[(b - tj * S + 1) * SB + a - ti * S + 1]) : none;
+  }
+  return miss;
+}
 export const waterDepth = (x, z) => SEA - groundAt(x, z);
 
 // distance along a camera ray to the first tree trunk in the way (so trunks don't block the view)
@@ -70,7 +80,7 @@ const PAL = {
 const _c = new THREE.Color(), _t = new THREE.Color();
 function mix(out, col, w) { out.r += col.r * w; out.g += col.g * w; out.b += col.b * w; }
 // colour of the ground at a point (linear rgb written into out)
-function groundColor(out, x, z, h, ny) {
+export function groundColor(out, x, z, h, ny) {
   out.setRGB(0, 0, 0);
   const m = Math.max(Math.abs(x), Math.abs(z));
   const w = biome(x, z), n = fbm(x * 0.02, z * 0.02, 2);
@@ -356,7 +366,7 @@ function growCell(ci, cj) {
 }
 // ground cleared around barns, cabins and shacks
 const yards = new Map();
-const inYard = (x, z) => { const l = yards.get(tkey(Math.floor((x + WH) / TSZ), Math.floor((z + WH) / TSZ))); return !!l && l.some((y) => x > y[0] && x < y[2] && z > y[1] && z < y[3]); };
+export const inYard = (x, z) => { const l = yards.get(tkey(Math.floor((x + WH) / TSZ), Math.floor((z + WH) / TSZ))); return !!l && l.some((y) => x > y[0] && x < y[2] && z > y[1] && z < y[3]); };
 let ring = [], ringKey = '', ringI = 0, vegQ = '';
 export function clearVegetation() { for (const [k, c] of vegCells) { for (const t of c.keys) trunks.delete(t); dropCell(k); } vegCells.clear(); ringKey = ''; }
 function updateVegetation(cam, vegFar, first) {
@@ -618,7 +628,7 @@ export function buildCountry(sc) {
   for (const n of ROAD_NODES) if (!cityNode(n) && !townOfNode(n)) push(nodesByTile, tileOf(roadC(n.i), roadC(n.j)), n);
   buildTowns();
   buildSeaPlaces();
-  G.terrain = { tiles, trunks };
+  G.terrain = { tiles, trunks, water, mat: terrainMat };
 }
 
 // Stream tiles around the camera: build the nearest missing one each frame, hide/free far ones.
