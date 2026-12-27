@@ -7,13 +7,22 @@ import { G } from './state.js';
 const types = {}, cells = new Map();
 let scene = null, dirty = true;
 const last = { x: 1e9, z: 1e9, yaw: 9, half: 0, q: '' };
-const LOD = { low: 45, medium: 65, high: 95 }; // full-detail distance
+const LOD = { low: 45, medium: 65, high: 95, ultra: 130 }; // full-detail distance
 const _d = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 
 export function initScatter(sc) { scene = sc; }
 // opt: { far: light geometry, mat, cast: 'always' | 'high' | false, order, max: view distance, visible: () => bool }
 export function scatterType(name, geo, mat, opt = {}) {
   types[name] = { name, geo: [geo, opt.far || null], mat, opt, mesh: [null, null], n: [0, 0] };
+}
+// Ultra graphics: draw some types with other models ({ name: { geo: [near, far], mat } }), or null for the normal ones
+export function swapModels(map) {
+  for (const k in types) {
+    const t = types[k], m = map && map[k]; if (!m && !t.own) continue;
+    t.own = t.own || { geo: t.geo, mat: t.mat }; const use = m || t.own; if (!m) t.own = null;
+    t.geo = use.geo; t.mat = use.mat; t.mesh.forEach((im, i) => { if (im) { scene.remove(im); im.dispose(); t.mesh[i] = null; } });
+  }
+  dirty = true;
 }
 function ensure(t, k, need) {
   const old = t.mesh[k];
@@ -78,7 +87,7 @@ export function updateScatter(cam, far) {
     for (const n in types) {
       const t = types[n], im = t.mesh[k]; if (!im) continue;
       im.visible = im.count > 0;
-      im.castShadow = k === 0 && (t.opt.cast === 'always' || (t.opt.cast === 'high' && G.quality === 'high'));
+      im.castShadow = k === 0 && (t.opt.cast === 'always' || (t.opt.cast === 'high' && (G.quality === 'high' || G.quality === 'ultra')));
       if (!im.count) continue;
       for (const [a, w] of [[im.instanceMatrix, 16], [im.instanceColor, 3]]) { a.clearUpdateRanges(); a.addUpdateRange(0, im.count * w); a.needsUpdate = true; }
     }

@@ -25,6 +25,7 @@ import { GameAudio } from './audio.js';
 import { fmtMoney, pick } from './util.js';
 import { initNetUI } from './netui.js';
 import { account, initAccountUI } from './account.js';
+import { ultra, CFG as ULTRA } from './ultra.js';
 
 const SAVE_KEY = 'harborCityHustle_v2';
 const DAY_SECONDS = 16 * 60; // one in-game day lasts 16 real minutes
@@ -41,7 +42,7 @@ function loadSave() {
 function writeSave() {
   try {
     const P = G.player;
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: Math.floor(P.money), missionIndex: G.missions.index, inv: P.inv, cur: P.cur, tod: G.tod, quality: G.quality, settings: G.settings, look: G.careers.civLook ? null : P.look, ...G.careers.serialize(), ...G.hustles.serialize() }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ money: Math.floor(P.money), missionIndex: G.missions.index, inv: P.inv, cur: P.cur, tod: G.tod, quality: G.quality === 'ultra' ? 'high' : G.quality, settings: G.settings, look: G.careers.civLook ? null : P.look, ...G.careers.serialize(), ...G.hustles.serialize() }));
     account.changed();
   } catch (e) { /* storage unavailable */ }
 }
@@ -64,9 +65,14 @@ G.touch = isTouch;
 const saved = loadSave();
 if (G.touch && !(saved && saved.quality)) G.quality = 'low';
 if (saved) { if (saved.quality) G.quality = saved.quality; if (saved.settings) Object.assign(G.settings, saved.settings); }
+// Ultra is remembered per device, so an account's save can't switch it on for a phone
+const ULTRA_KEY = 'hch_ultra';
+const keepUltra = (on) => { try { if (on) localStorage.setItem(ULTRA_KEY, '1'); else localStorage.removeItem(ULTRA_KEY); } catch (e) { /* storage unavailable */ } };
+try { if (localStorage.getItem(ULTRA_KEY)) G.quality = 'ultra'; } catch (e) { /* storage unavailable */ }
+canvas.addEventListener('webglcontextlost', () => keepUltra(false)); // too much for this device: start normally next time
 
 let resScale = 1;
-function basePR() { return G.quality === 'high' ? Math.min(devicePixelRatio, 1.5) : G.quality === 'medium' ? Math.min(devicePixelRatio, 1) : 0.75; }
+function basePR() { return G.quality === 'high' || G.quality === 'ultra' ? Math.min(devicePixelRatio, 1.5) : G.quality === 'medium' ? Math.min(devicePixelRatio, 1) : 0.75; }
 let lastW = 0, lastH = 0;
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -75,6 +81,7 @@ function resize() {
   renderer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   if (G.particles) G.particles.resize(h * renderer.getPixelRatio(), camera.fov);
+  ultra.resize();
   if (G.onResize) G.onResize();
 }
 addEventListener('resize', resize);
@@ -83,11 +90,15 @@ addEventListener('orientationchange', () => { for (const t of [60, 250, 600, 120
 if (window.visualViewport) visualViewport.addEventListener('resize', resize);
 
 function applyQuality(q) {
-  G.quality = q; resScale = 1;
+  if (q === 'ultra' && !ultra.supported()) q = 'high';
+  G.quality = q; resScale = 1; ultra.enable(q === 'ultra');
   if (G.sky) G.sky.setQuality(q);
-  camera.far = q === 'low' ? 430 : q === 'medium' ? 540 : 680; camera.updateProjectionMatrix();
+  camera.far = q === 'ultra' ? ULTRA.far : q === 'low' ? 430 : q === 'medium' ? 540 : 680; camera.updateProjectionMatrix();
   resize();
 }
+
+// Ultra has its own way to draw a frame (js/ultra.js)
+function draw(dt) { if (ultra.on) ultra.render(dt); else renderer.render(scene, camera); }
 
 // ---------- build the game ----------
 initInput(canvas);
@@ -143,7 +154,11 @@ const menu = $('menu'), pause = $('pause');
 function setupSettings(root) {
   const q = root.querySelector('.q-quality'), s = root.querySelector('.q-sens'), inv = root.querySelector('.q-invert'), vol = root.querySelector('.q-vol'), fps = root.querySelector('.q-fps');
   q.value = G.quality; s.value = G.settings.sens; inv.checked = G.settings.invertY; vol.value = G.settings.volume; fps.checked = !!G.settings.fps;
-  q.onchange = () => { applyQuality(q.value); writeSave(); };
+  const bl = root.querySelector('.q-blur'); bl.checked = G.settings.blur !== false; bl.onchange = () => { G.settings.blur = bl.checked; };
+  q.onchange = () => {
+    applyQuality(q.value); if (q.value === 'ultra' && G.quality !== 'ultra') G.hud.notify('Ultra doesn\'t work on this device', '#ffb070');
+    keepUltra(G.quality === 'ultra'); showQuality(); writeSave();
+  };
   s.oninput = () => { G.settings.sens = +s.value; };
   inv.onchange = () => { G.settings.invertY = inv.checked; };
   vol.oninput = () => { G.settings.volume = +vol.value; G.audio.setVolume(+vol.value); };
@@ -153,7 +168,8 @@ function setupSettings(root) {
   if (st) { st.value = G.settings.touchSteer || 'camera'; st.onchange = () => { G.settings.touchSteer = st.value; }; }
   fps.onchange = () => { G.settings.fps = fps.checked; $('fps').style.display = fps.checked ? 'block' : 'none'; };
 }
-setupSettings(menu); setupSettings(pause);
+function showQuality() { for (const o of document.querySelectorAll('.q-quality')) o.value = G.quality; for (const o of document.querySelectorAll('.ultraOnly')) o.classList.toggle('hidden', G.quality !== 'ultra'); }
+setupSettings(menu); setupSettings(pause); showQuality();
 for (const el of document.querySelectorAll('.version')) el.textContent = `Version ${VERSION}`;
 $('fps').style.display = G.settings.fps ? 'block' : 'none';
 $('btnPlay').textContent = saved ? 'CONTINUE' : 'PLAY';
@@ -298,7 +314,7 @@ function frame() {
     sky.update(dt, P0);
     updateWorld(camera.position, camera.far);
     for (const v of G.vehicles) v.updateVisual(dt);
-    renderer.render(scene, camera);
+    draw(dt);
     endFrame();
     return;
   }
@@ -309,7 +325,7 @@ function frame() {
   if (G.uiOpen && !G.mapOpen && keyPressed('Escape')) G.hud.closeMenu();
   if (keyPressed('KeyC') && !G.uiOpen && !G.paused && !player.dead) G.careers.carMenu();
   const menuOpen = G.paused || !!G.hud.menuBuild;
-  if (menuOpen && !G.net) { try { updateTouch(); } catch (e) { /* keep running */ } renderer.render(scene, camera); endFrame(); return; }
+  if (menuOpen && !G.net) { try { updateTouch(); } catch (e) { /* keep running */ } draw(dt); endFrame(); return; }
 
   // online the world can't stop for one player: menus only switch your controls off
   G.inputOff = menuOpen;
@@ -355,7 +371,7 @@ function frame() {
   G.hud.update(dt);
   G.inputOff = false;
   try { updateTouch(); } catch (e) { /* keep running */ }
-  renderer.render(scene, camera);
+  draw(dt);
   endFrame();
   saveT += dt; if (saveT > 20) { saveT = 0; writeSave(); }
 }
