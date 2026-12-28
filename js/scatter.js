@@ -25,8 +25,9 @@ export function swapModels(map) {
     t.own = t.own || { geo: t.geo, mat: t.mat }; const use = m || t.own; if (!m) t.own = null;
     t.geo = use.geo; t.mat = use.mat; t.mesh.forEach((im, i) => { if (im) { scene.remove(im); im.dispose(); t.mesh[i] = null; } });
   }
-  dirty = true;
+  dirty = true; if (G.sky) swapped.forEach((f) => f());
 }
+export const swapped = []; // called when models change
 // the first `shadows` items of a mesh are the ones whose shadow can be seen; only those go into the shadow map
 function beforeShadow() { this.all = this.count; this.count = this.shadows; }
 function afterShadow() { this.count = this.all; }
@@ -38,7 +39,7 @@ function ensure(t, k, need) {
   const im = new THREE.InstancedMesh(t.geo[k], t.mat, cap);
   im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
-  im.frustumCulled = false; im.matrixAutoUpdate = false; im.count = 0; im.shadows = 0;
+  im.frustumCulled = false; im.matrixAutoUpdate = false; im.count = 0; im.shadows = 0; im.scattered = true;
   im.onBeforeShadow = beforeShadow; im.onAfterShadow = afterShadow;
   if (t.opt.order) im.renderOrder = t.opt.order;
   scene.add(im);
@@ -118,6 +119,20 @@ export function updateScatter(cam, far) {
     }
   }
   night();
+}
+// every patch of trees and plants that can throw a shadow into the area around x, z, wherever the camera looks. dir points to the sun
+export function shadowPatches(x, z, dir) {
+  const out = [], flat = Math.hypot(dir.x, dir.z) || 1e-6, cam = G.camera.position, lod = LOD[G.quality] || 65;
+  const inside = (a, b, r) => { const dx = a - x, dz = b - z; return Math.abs((dx * dir.z - dz * dir.x) / flat) < 92 + r && Math.abs(((dx * dir.x + dz * dir.z) / flat) * dir.y) < 122 + r; };
+  for (const c of cells.values()) {
+    const d = Math.hypot(c.cx - cam.x, c.cz - cam.z); if (d - c.r * 0.5 >= lod || !inside(c.cx, c.cz, c.r)) continue;
+    for (const e of c.data) {
+      const t = e.t, cast = t.opt.cast; if (!cast || (cast === 'high' && G.quality !== 'high' && G.quality !== 'ultra') || (t.opt.max && d - c.r > t.opt.max)) continue;
+      const g = t.geo[0], tri = (g.index ? g.index.count : g.attributes.position.count) / 3;
+      for (const p of e.parts || [{ at: 0, n: e.n, x: c.cx, z: c.cz, r: c.r }]) if (inside(p.x, p.z, p.r + 4)) out.push({ t, n: p.n, tri: tri * p.n, mats: e.mats.subarray(p.at * 16, (p.at + p.n) * 16) });
+    }
+  }
+  return out;
 }
 // some items (light pools on the road) only exist at night
 function night() { for (const k in types) { const t = types[k]; if (t.opt.visible) for (const im of t.mesh) if (im) im.visible = im.count > 0 && t.opt.visible(); } }

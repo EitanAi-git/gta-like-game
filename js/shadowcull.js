@@ -6,13 +6,14 @@ import { G } from './state.js';
 
 const FLOOR = -20; // nothing visible lies lower than this
 const view = new THREE.Frustum(), pv = new THREE.Matrix4(), ball = new THREE.Sphere(), L = new THREE.Vector3();
-let far = 0;
+let far = 0, told = null;
+export const onCaster = (f) => { told = f; }; // f(middle, radius) is called for everything that goes into the shadow map
 function light() { const s = G.sky.sun; return L.copy(s.position).sub(s.target.position).normalize(); }
 
 export function initShadowCull(sun) {
   const f = sun.shadow.getFrustum(), inLight = f.intersectsObject;
   // three.js asks this once for every object it could draw into the shadow map
-  f.intersectsObject = function (o) { return inLight.call(this, o) && (!G.sky || lands(o)); };
+  f.intersectsObject = function (o) { if (!inLight.call(this, o) || (G.sky && !lands(o))) return false; if (told && far) told(ball.center, ball.radius); return true; };
 }
 // once per frame, after the camera and the sun have moved
 export function updateShadowCull() {
