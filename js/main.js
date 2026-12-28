@@ -8,6 +8,8 @@ import { manageBoats, updateSea } from './boats.js';
 import { updateSeaPlaces } from './islands.js';
 import { Crimes } from './crime.js';
 import { updateCulling } from './culling.js';
+import { updateShadowCull } from './shadowcull.js';
+import { initTreeShadows, stepTreeShadows } from './treeshadows.js';
 import { Sky } from './sky.js';
 import { Particles } from './particles.js';
 import { initCombat, updateCombat } from './combat.js';
@@ -98,12 +100,12 @@ function applyQuality(q) {
 }
 
 // Ultra has its own way to draw a frame (js/ultra.js)
-function draw(dt) { if (ultra.on) ultra.render(dt); else renderer.render(scene, camera); }
+function draw(dt) { stepTreeShadows(); updateShadowCull(); if (ultra.on) ultra.render(dt); else renderer.render(scene, camera); }
 
 // ---------- build the game ----------
 initInput(canvas);
 try { initTouch(); } catch (e) { console.error('touch controls failed to start', e); } // never block the game
-const sky = new Sky(scene, renderer); G.sky = sky;
+const sky = new Sky(scene, renderer); G.sky = sky; initTreeShadows(renderer, sky.sun);
 buildWorld(scene);
 G.particles = new Particles(scene);
 initCombat(scene);

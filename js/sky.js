@@ -1,5 +1,6 @@
 // Sky dome, sun/moon lighting, day-night cycle and reflection environment.
 import * as THREE from 'three';
+import { initShadowCull } from './shadowcull.js';
 import { G } from './state.js';
 import { clamp, lerp } from './util.js';
 
@@ -75,6 +76,7 @@ export class Sky {
     const sc = this.sun.shadow.camera;
     sc.left = sc.bottom = -90; sc.right = sc.top = 90; sc.near = 1; sc.far = 500;
     this.sun.shadow.mapSize.set(2048, 2048);
+    initShadowCull(this.sun);
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.04;
     scene.add(this.sun, this.sun.target);
     scene.fog = new THREE.Fog(0xbcd8f0, 120, 560);
@@ -87,7 +89,7 @@ export class Sky {
     groundEnv.rotation.x = -Math.PI / 2; groundEnv.position.y = -5;
     this.envScene.add(this.envDome, groundEnv);
     this.envRT = null; this.lastEnvNight = -1; this.lastEnvT = -100;
-    this.sunDir = new THREE.Vector3();
+    this.sunDir = new THREE.Vector3(); this.aim = { pos: new THREE.Vector3(), to: new THREE.Vector3() }; // where sun and shadows should be now
     this.update(0, new THREE.Vector3(), true);
   }
 
@@ -132,7 +134,7 @@ export class Sky {
     const fx = Math.round(focus.x / snap) * snap, fz = Math.round(focus.z / snap) * snap;
     this.sun.target.position.set(fx, 0, fz);
     this.sun.position.set(fx + ld.x * 200, Math.max(ld.y, 0.15) * 200, fz + ld.z * 200);
-    this.sun.target.updateMatrixWorld();
+    this.sun.target.updateMatrixWorld(); this.aim.pos.copy(this.sun.position); this.aim.to.copy(this.sun.target.position);
 
     this.dome.position.copy(G.camera ? G.camera.position : focus);
     this.stars.position.copy(this.dome.position);

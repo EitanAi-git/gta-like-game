@@ -5,7 +5,8 @@ import { G } from './state.js';
 import { clamp } from './util.js';
 import { partMaterial, smooth } from './ultrashape.js';
 import { carModel, wheelModel, wheelKind } from './ultracars.js';
-import { parts, fullLook, heldModel, driverModel, KNEE, ELBOW, ANKLE, SHOULDER } from './ultrapeople.js';
+import { parts, fullLook, heldModel, heldIds, driverModel, KNEE, ELBOW, ANKLE, SHOULDER } from './ultrapeople.js';
+import { TYPES } from './vehicle.js';
 import { Mover, Driver, ANIM } from './ultraanim.js';
 import { Motion } from './ultramotion.js';
 
@@ -18,13 +19,20 @@ export class Swap {
     this.carFar = carFar; this.manFar = manFar; this.geo = new Map(); this.cars = new Map(); this.men = new Map(); this.posed = []; this.motion = new Motion(carFar); this.first = true;
     this.mat = partMaterial(); this.glass = new THREE.MeshStandardMaterial({ color: 0x090d10, roughness: 0.04, metalness: 0, envMapIntensity: 2.2, transparent: true, opacity: 0.68, side: THREE.DoubleSide });
     this.part = (k, L) => this.get(parts[k][0](L), () => parts[k][1](L));
+    // building a car model takes long enough to feel, so all of them are made now and not in the middle of the game
+    for (const k in TYPES) if (!TYPES[k].boat) this.carGeo(k, TYPES[k]);
+    for (const id of heldIds) this.get('w' + id, () => heldModel(id)); for (const L of [COP, ...DRIVERS]) this.driverGeo(L);
   }
   get(key, make) { let g = this.geo.get(key); if (!g) this.geo.set(key, (g = make())); return g; }
+  carGeo(type, T) { return [this.get('car' + type, () => carModel(T, type)), this.get('wheel' + wheelKind(T), () => wheelModel(wheelKind(T)))]; }
+  driverGeo(L) { return this.get('d' + JSON.stringify(L), () => driverModel(this.part, L)); }
+  // builds a few body parts a frame; true once this person's are all there
+  ready(L, until) { for (const k in parts) if (!this.geo.has(parts[k][0](L))) { if (performance.now() > until) return false; this.part(k, L); } return true; }
   has(o, d, far) { return d < (o ? far + 8 : far); } // a little slack, so nothing flickers at the border
 
   // ---------- cars ----------
   carIn(v) {
-    const m = v.m, T = v.T, M = this.get('car' + v.type, () => carModel(T, v.type)), w = this.get('wheel' + wheelKind(T), () => wheelModel(wheelKind(T))), k = m.body.children, undo = [], put = (o, q, x) => { const a = o[q]; o[q] = x; undo.push(() => { o[q] = a; }); };
+    const m = v.m, T = v.T, [M, w] = this.carGeo(v.type, T), k = m.body.children, undo = [], put = (o, q, x) => { const a = o[q]; o[q] = x; undo.push(() => { o[q] = a; }); };
     put(k[0], 'geometry', M.paint); put(k[1], 'geometry', M.head); put(k[2], 'geometry', M.tail); for (const o of m.wheels) { put(o, 'geometry', w); put(o, 'material', this.mat); }
     const add = (g, mat) => { const o = new THREE.Mesh(g, mat); m.body.add(o); undo.push(() => m.body.remove(o)); return o; };
     if (m.red) for (const o of k.slice(3, 5)) { put(o, 'geometry', this.get('bar', lightbar)); }
@@ -34,7 +42,7 @@ export class Swap {
   carOut(v, c) { for (const f of c.undo.reverse()) f(); this.cars.delete(v); }
   driver(v, c) {
     let L = null; if (v.driver && !v.dead) L = v.driver === 'cop' || (v.T.police && v.driver !== 'player') ? COP : v.driver === 'player' ? fullLook(G.player.look) : v.net?.driver?.ped?.look ? fullLook(v.net.driver.ped.look) : DRIVERS[v.id % DRIVERS.length];
-    if (L !== c.who) { const key = L && JSON.stringify(L); if (key !== c.key) { c.key = key; if (L) c.man.geometry = this.get('d' + key, () => driverModel(this.part, L)); } if (v.driver !== 'player') c.who = L; }
+    if (L !== c.who) { const key = L && JSON.stringify(L); if (key !== c.key) { c.key = key; if (L) c.man.geometry = this.driverGeo(L); } if (v.driver !== 'player') c.who = L; }
     c.man.visible = !!L; c.look = L; c.glass.visible = !v.dead;
   }
 
@@ -60,7 +68,7 @@ export class Swap {
     }
     for (const [v, c] of this.cars) if (v.removed) this.carOut(v, c);
     for (const o of G.scene.children) if (o.userData.char) seen.add(o.userData.char);
-    for (const ch of seen) { ch.root.updateWorldMatrix(true, false); const p = _v.setFromMatrixPosition(ch.root.matrixWorld), c = this.men.get(ch); if (!this.has(c, cam.distanceTo(p), this.manFar)) { if (c) this.manOut(ch, c); continue; } if (c) this.held(ch, c); else if (ch.root.visible && spare()) { budget--; this.held(ch, this.manIn(ch)); } }
+    for (const ch of seen) { ch.root.updateWorldMatrix(true, false); const p = _v.setFromMatrixPosition(ch.root.matrixWorld), c = this.men.get(ch); if (!this.has(c, cam.distanceTo(p), this.manFar)) { if (c) this.manOut(ch, c); continue; } if (c) this.held(ch, c); else if (ch.root.visible && spare() && (all || cam.distanceTo(p) < 18 || this.ready(fullLook(ch.look), t0 + 2))) { budget--; this.held(ch, this.manIn(ch)); } }
     for (const [ch, c] of this.men) if (!seen.has(ch)) this.manOut(ch, c);
   }
   // ---------- movement: everyone and everything in its detailed pose, only while the picture is drawn ----------
