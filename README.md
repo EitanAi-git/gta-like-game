@@ -240,7 +240,7 @@ js/culling.js     skips people and cars that can't be seen
 js/interiors.js   walk-in houses and shops: rooms, stairs, doors, furniture
 js/islands.js     marinas, docks, island villages, lighthouse
 js/boats.js       boats, NPC and police boats, boat shop, ferry
-js/gps.js         map routes over roads and sea
+js/gps.js         map routes along roads, round lakes and over the sea
 js/account.js     accounts, guest name and cloud saves
 js/net.js         multiplayer (beta): shares players, people and cars
 js/rtc.js         direct browser connections, invite and reply codes

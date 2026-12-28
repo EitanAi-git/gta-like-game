@@ -50,6 +50,23 @@ C.fog_fragment = `#ifdef FOG_EXP2
 #else
 ${C.fog_fragment}
 #endif`;
+// The same light for less work, only in Ultra: a shadow is looked up in 16 places, but where 6 of them agree the other 10 do too.
+// Lamps that are off, and sides that face away from the light, are skipped.
+const cut = (k, from, to) => { if (!C[k].includes(from)) console.warn('Ultra: shader part not found', k); C[k] = C[k].replace(from, to); };
+const SPOT = (x, y) => `texture2DCompare( shadowMap, uv + vec2( ${x}, ${y} ), shadowCoord.z )`;
+cut('shadowmap_pars_fragment', 'uv -= f * texelSize;', `uv -= f * texelSize;
+#ifdef FOG_EXP2
+ float hcS = ${[['-dx', '-dy'], ['2.0 * dx', '-dy'], ['-dx', '2.0 * dy'], ['2.0 * dx', '2.0 * dy'], ['0.0', '0.0'], ['dx', 'dy']].map((q) => SPOT(...q)).join(' + ')};
+ if (hcS < 0.5) return 1.0 - shadowIntensity; if (hcS > 5.5) return 1.0;
+#endif`);
+cut('lights_fragment_begin', 'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap', `#ifdef FOG_EXP2
+ directLight.visible = directLight.visible && dot( geometryNormal, directLight.direction ) > 0.0;
+#endif
+directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap`);
+cut('lights_physical_pars_fragment', 'vec3 irradiance = dotNL * directLight.color;', `vec3 irradiance = dotNL * directLight.color;
+#if defined( FOG_EXP2 ) && ! defined( USE_CLEARCOAT )
+ if (irradiance == vec3(0.0)) return;
+#endif`);
 for (const k in THREE.ShaderLib) if (THREE.ShaderLib[k].uniforms.fogColor) Object.assign(THREE.ShaderLib[k].uniforms, U);
 
 // ---------- noise textures ----------
@@ -58,16 +75,6 @@ function perlin(n, seed) { // tiling gradient noise on an n x n grid
   for (let i = 0; i < n * n; i++) { s = (s * 1664525 + 1013904223) >>> 0; const a = (s / 4294967296) * 6.2832; g[i * 2] = Math.cos(a); g[i * 2 + 1] = Math.sin(a); }
   const f = (t) => t * t * t * (t * (t * 6 - 15) + 10), dot = (i, j, x, y) => { const k = ((j % n) * n + (i % n)) * 2; return g[k] * x + g[k + 1] * y; };
   return (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = f(u), b = f(v), p = dot(i, j, u, v), q = dot(i + 1, j, u - 1, v), r = dot(i, j + 1, u, v - 1), t = dot(i + 1, j + 1, u - 1, v - 1); return p + (q - p) * a + (r - p) * b + (p - q - r + t) * a * b; };
-}
-// Some graphics cards mix up the pixels of a texture that is sent to them as raw numbers (dark bars on roads and pavements).
-// So the numbers go through two ordinary pictures, and the graphics card paints the real texture itself.
-function paintNoise(d, N) {
-  const picture = (px) => { const c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), im = x.createImageData(N, N); for (let i = 0; i < N * N; i++) { px(im.data, i * 4); im.data[i * 4 + 3] = 255; } x.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.NearestFilter; return t; };
-  const rgb = picture((o, i) => { o[i] = d[i]; o[i + 1] = d[i + 1]; o[i + 2] = d[i + 2]; }), a = picture((o, i) => { o[i] = o[i + 1] = o[i + 2] = d[i + 3]; });
-  const rt = new THREE.WebGLRenderTarget(N, N, { depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: G.maxAniso || 4 });
-  const mat = pass({ uA: v(rgb), uB: v(a) }, 'uniform sampler2D uA, uB; void main(){ ivec2 p = ivec2(gl_FragCoord.xy); gl_FragColor = vec4(texelFetch(uA, p, 0).rgb, texelFetch(uB, p, 0).r); }');
-  const paint = () => { const r = G.renderer, old = r.getRenderTarget(), auto = r.autoClear; r.autoClear = false; quad.material = mat; r.setRenderTarget(rt); r.render(quadScene, quadCam); r.setRenderTarget(old); r.autoClear = auto; };
-  paint(); G.renderer.domElement.addEventListener('webglcontextrestored', paint); rt.texture.userData.rt = rt; return rt.texture;
 }
 let T = null;
 function textures() {
@@ -83,7 +90,7 @@ function textures() {
     const wx = cr[2]((i * 24) / N, (j * 24) / N) * 0.35, c = Math.min(Math.abs(cr[0]((i * 6) / N, (j * 6) / N) + wx * 0.3), Math.abs(cr[1]((i * 12) / N, (j * 12) / N) + wx * 0.4) + 0.012);
     d[o] = u8(0.5 + x * 1.1); d[o + 1] = u8(0.5 + y * 1.1); d[o + 2] = u8(0.5 + s * 0.75); d[o + 3] = u8(1 - c * 26);
   }
-  const noise = paintNoise(d, N);
+  const noise = new THREE.DataTexture(d, N, N); noise.wrapS = noise.wrapT = THREE.RepeatWrapping; noise.magFilter = THREE.LinearFilter; noise.minFilter = THREE.LinearMipmapLinearFilter; noise.generateMipmaps = true; noise.anisotropy = G.maxAniso || 4; noise.needsUpdate = true;
   // clouds: a tiling block of billowy noise
   const M = 64, vol = new Uint8Array(M * M * M), rnd = []; let s = 77;
   for (let k = 0; k < 4; k++) { const n = 4 << k, a = new Float32Array(n * n * n); for (let i = 0; i < a.length; i++) { s = (s * 1664525 + 1013904223) >>> 0; a[i] = s / 4294967296; } rnd.push([n, a, 0.55 ** k]); }
@@ -337,6 +344,7 @@ export class Ultra {
           .replace('#include <normal_fragment_maps>', `${more ? 'vec3 hcFlat = normal;\n' : ''}#include <normal_fragment_maps>\n${more ? 'normal = normalize(mix(normal, hcFlat, hcWin));' : ''} normal = normalize(normal + mat3(viewMatrix) * hcG);`)
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + (more ? '\n' + more.glow : ''));
       };
+      mat.dispose(); // forget the shaders of an earlier Ultra session: three.js would reuse them without the texture below, and the ground would show zebra crossings or windows
       const key = 'ultra' + code.length + (more ? 'f' : ''); mat.customProgramCacheKey = () => key; mat.needsUpdate = true;
       this.undo.push(() => { delete mat.onBeforeCompile; delete mat.customProgramCacheKey; Object.assign(mat, keep); mat.needsUpdate = true; });
     };
@@ -360,31 +368,35 @@ export class Ultra {
     if (this.painted.size > 300) { const live = new Set(G.vehicles.map((c) => c.m && c.m.bodyMat)); for (const p of this.painted) if (!live.has(p)) this.painted.delete(p); }
   }
   // ---------- grass around the camera ----------
+  // one mesh per 10 x 10 m patch: patches behind the camera are skipped, and the nearest are drawn first so they hide what is behind them
   makeGrass(sc, t) {
     const CELLS = 11, PER = 230, geo = grassGeometry(), mat = new THREE.MeshStandardMaterial({ map: t.leaf, alphaTest: 0.35, vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }); hookLeaves(mat, U, true);
-    const im = new THREE.InstancedMesh(geo, mat, CELLS * CELLS * PER); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.instanceMatrix.array.fill(0);
-    im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CELLS * CELLS * PER * 3), 3); im.frustumCulled = false; im.receiveShadow = true; im.matrixAutoUpdate = false; sc.add(im);
-    this.grass = { im, CELLS, PER, slot: new Array(CELLS * CELLS).fill('') }; this.undo.push(() => { sc.remove(im); im.dispose(); geo.dispose(); mat.dispose(); this.grass = null; });
+    const all = new THREE.Group(), cells = []; all.matrixAutoUpdate = false;
+    for (let k = 0; k < CELLS * CELLS; k++) {
+      const im = new THREE.InstancedMesh(geo, mat, PER); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(PER * 3), 3);
+      im.boundingSphere = new THREE.Sphere(); im.receiveShadow = true; im.matrixAutoUpdate = false; im.count = 0; im.visible = false; im.renderOrder = -1; all.add(im); cells.push(im); // before the ground
+    }
+    sc.add(all); this.grass = { all, cells, CELLS, PER, slot: new Array(CELLS * CELLS).fill('') }; this.undo.push(() => { sc.remove(all); for (const im of cells) im.dispose(); geo.dispose(); mat.dispose(); this.grass = null; });
   }
   growGrass(cam, all) {
-    const { im, CELLS, PER, slot } = this.grass, S = 10, ci = Math.floor(cam.x / S), cj = Math.floor(cam.z / S), H = CELLS >> 1; let budget = all ? 999 : 2;
-    im.visible = !inCity(cam.x, cam.z) || Math.max(Math.abs(cam.x), Math.abs(cam.z)) > 1000; if (!im.visible) return;
+    const { cells, CELLS, PER, slot } = this.grass, S = 10, ci = Math.floor(cam.x / S), cj = Math.floor(cam.z / S), H = CELLS >> 1; let budget = all ? 999 : 2;
+    this.grass.all.visible = !inCity(cam.x, cam.z) || Math.max(Math.abs(cam.x), Math.abs(cam.z)) > 1000; if (!this.grass.all.visible) return;
     for (let r = 0; r <= H && budget; r++) for (let i = -r; i <= r && budget; i++) for (let j = -r; j <= r && budget; j++) {
       if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
       const a = ci + i, b = cj + j, k = (((b % CELLS) + CELLS) % CELLS) * CELLS + (((a % CELLS) + CELLS) % CELLS), key = a + ',' + b; if (slot[k] === key) continue;
-      slot[k] = key; budget--; const m = im.instanceMatrix.array, c = im.instanceColor.array; let s = ((a * 73856093) ^ (b * 19349663)) >>> 0; const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
-      const mx = (a + 0.5) * S, mz = (b + 0.5) * S, skip = inCity(mx, mz) || distRoad(mx, mz) < 4;
-      for (let n = 0; n < PER; n++) {
-        const o = (k * PER + n) * 16, q = (k * PER + n) * 3; for (let e = 0; e < 16; e++) m[o + e] = 0; if (skip) continue;
+      slot[k] = key; budget--; const im = cells[k], m = im.instanceMatrix.array, c = im.instanceColor.array; let s = ((a * 73856093) ^ (b * 19349663)) >>> 0; const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+      const mx = (a + 0.5) * S, mz = (b + 0.5) * S, skip = inCity(mx, mz) || distRoad(mx, mz) < 4; let live = 0, lo = 1e9, hi = -1e9;
+      for (let n = 0; n < PER && !skip; n++) {
+        const o = live * 16, q = live * 3;
         const x = (a + rnd()) * S, z = (b + rnd()) * S, sz = rnd(), rot = rnd() * 6.28, y = groundAt(x, z); if (y < SEA + 0.35) continue;
         groundColor(_c, x, z, y, 1); const g = _c.g - Math.max(_c.r, _c.b); if (g < 0.02 + sz * 0.02 || distRoad(x, z) < 11.5 || townAt(x, z, 4) || siteAt(x, z, 2) || inYard(x, z)) continue;
         const w = 0.75 + sz * 0.5, h = (0.5 + rnd() * 0.6) * (0.75 + 0.5 * Math.sin(x * 0.11 + Math.cos(z * 0.09) * 2) ** 2), cs = Math.cos(rot) * w, sn = Math.sin(rot) * w;
-        m[o] = cs; m[o + 2] = -sn; m[o + 5] = h; m[o + 8] = sn; m[o + 10] = cs; m[o + 12] = x; m[o + 13] = y - 0.03; m[o + 14] = z; m[o + 15] = 1;
-        const t = 0.9 + rnd() * 0.5; c[q] = _c.r * t * 1.05; c[q + 1] = _c.g * t * 0.85; c[q + 2] = _c.b * t * 0.7;
+        m.fill(0, o, o + 16); m[o] = cs; m[o + 2] = -sn; m[o + 5] = h; m[o + 8] = sn; m[o + 10] = cs; m[o + 12] = x; m[o + 13] = y - 0.03; m[o + 14] = z; m[o + 15] = 1;
+        const t = 0.9 + rnd() * 0.5; c[q] = _c.r * t * 1.05; c[q + 1] = _c.g * t * 0.85; c[q + 2] = _c.b * t * 0.7; live++; lo = Math.min(lo, y); hi = Math.max(hi, y);
       }
-      if (!all) { im.instanceMatrix.addUpdateRange(k * PER * 16, PER * 16); im.instanceColor.addUpdateRange(k * PER * 3, PER * 3); }
-      im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
+      im.count = live; if (live) { im.boundingSphere.center.set(mx, (lo + hi) / 2 + 0.3, mz); im.boundingSphere.radius = Math.hypot(S * 0.7072 + 1.2, (hi - lo) / 2 + 0.6); im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true; }
     }
+    for (const im of cells) { const c = im.boundingSphere.center; im.visible = im.count > 0 && Math.hypot(c.x - cam.x, c.z - cam.z) - im.boundingSphere.radius < 52; } // blades shrink to nothing at 52 m
   }
 
   // ---------- screen buffers ----------
