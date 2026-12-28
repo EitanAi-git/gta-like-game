@@ -30,6 +30,7 @@ export class Shape {
   }
 }
 // A smooth surface from rows of points. pick(i, j) says for each cell [shape, color, fin], or null for a hole.
+// A color can also be a function (i, j) that blends it from point to point.
 // Normals point away from `from` (the middle of the points unless given).
 export function surface(P, pick, from = null) {
   const R = P.length, C = P[0].length, N = []; let cx = 0, cy = 0, cz = 0, sum = 0;
@@ -41,8 +42,8 @@ export function surface(P, pick, from = null) {
   const flip = sum < 0 ? -1 : 1, maps = new Map();
   for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) { let n = N[i][j]; if (!n) for (const [a, b] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1]]) { n = N[i + a]?.[j + b]; if (n) break; } N[i][j] = n || [0, flip, 0]; }
   for (let i = 0; i < R - 1; i++) for (let j = 0; j < C - 1; j++) {
-    const t = pick(i, j); if (!t) continue; const [sh, color, fin = [0.6, 0]] = t, key = String(color) + fin; let m = maps.get(sh); if (!m) maps.set(sh, (m = new Map())); let u = m.get(key); if (!u) m.set(key, (u = { v: new Map(), c: rgb(color) }));
-    const at = (a, b) => { const q = a * C + b; let x = u.v.get(q); if (x === undefined) { const n = N[a][b]; x = sh.vert(P[a][b], [n[0] * flip, n[1] * flip, n[2] * flip], u.c, fin); u.v.set(q, x); } return x; };
+    const t = pick(i, j); if (!t) continue; const [sh, color, fin = [0.6, 0]] = t, blend = typeof color === 'function', key = (blend ? 'blend' : String(color)) + fin; let m = maps.get(sh); if (!m) maps.set(sh, (m = new Map())); let u = m.get(key); if (!u) m.set(key, (u = { v: new Map(), c: blend ? null : rgb(color) }));
+    const at = (a, b) => { const q = a * C + b; let x = u.v.get(q); if (x === undefined) { const n = N[a][b]; x = sh.vert(P[a][b], [n[0] * flip, n[1] * flip, n[2] * flip], u.c || color(a, b), fin); u.v.set(q, x); } return x; };
     const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1); if (flip > 0) sh.idx.push(a, b, c, a, c, d); else sh.idx.push(a, c, b, a, d, c);
   }
 }
