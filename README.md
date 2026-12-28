@@ -220,6 +220,7 @@ These keep the frame rate smooth:
 - The **Graphics** setting has Low, Medium and High levels, which change shadows, render resolution and view distance.
 - **Ultra** is a separate graphics mode: real clouds, haze that matches the sky, waves with reflections and foam, leafy trees and grass that move in the wind, detailed ground and roads, windows with rooms behind them, contact shadows, light shafts, soft glow and a film-style finish. Motion blur has its own switch. Low, Medium and High are not affected by it. The strength of every effect is set in `CFG` at the top of `js/ultra.js`.
 - Cars, people and weapons also have detailed models in Ultra: windows you can see through, seats and drivers, real wheel rims, faces, hands, and knees and elbows that bend. Their size stays the same, so driving and aiming don't change. The switches are at the top of `js/ultra.js` (`models`, `carDistance`, `peopleDistance`).
+- Everything also moves better in Ultra. People plant their feet when they walk and run, lean into turns, breathe, hold weapons with both hands, reload, swim, stumble, fall and get up again. Drivers turn the wheel, you climb in and out of cars, cars rock on their springs, boats ride the swell, the helicopter leans into turns, and cash flies to you when you pick it up. It only changes the picture, not how the game plays. The switch is `motion` at the top of `js/ultra.js`; the numbers are in `js/ultraanim.js` and `js/ultramotion.js`.
 - Ultra is remembered per device, so logging in on a phone never switches it on there.
 
 ## Project layout
@@ -250,6 +251,8 @@ js/ultra.js       Ultra graphics: sky, water, surfaces, final picture
 js/ultraswap.js   Ultra graphics: puts the detailed cars, people and weapons in and out
 js/ultracars.js   Ultra graphics: detailed cars and wheels
 js/ultrapeople.js Ultra graphics: detailed people and weapons
+js/ultraanim.js   Ultra graphics: how people move
+js/ultramotion.js Ultra graphics: how cars, boats, the helicopter, doors and pickups move
 js/ultrashape.js  Ultra graphics: tools for building smooth models
 js/ultramodels.js Ultra graphics: trees, plants, grass and rocks
 js/vehicle.js     car models, physics, collisions, traffic AI

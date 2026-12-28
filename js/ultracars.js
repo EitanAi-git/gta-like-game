@@ -112,7 +112,7 @@ export function carModel(T, type) {
   // paint schemes
   if (T.police) { const dark = T.color === 0x15181c; patch(trim, sF, sR, 0.52, 0.57, 0.006, dark ? [0.5, 0.5, 0.5] : [0.75, 0.6, 0.15], GLOSS, 14, 1); trim.box(W * 0.68, 0.05, 0.34, BLACK, 0, H + 0.02, van ? L * 0.25 : -L * 0.06, GLOSS); if (!van) for (const e of [-1, 1]) { const p = at(0.0, 0.5, 0.09); trim.box(0.05, 0.42, 0.05, BLACK, e * 0.32, p[1], p[2], MATT); } }
   if (T.taxi) for (let k = 0; k < 40; k++) for (const w of [0, 1]) if ((k + w) % 2) { const a = mix(sF, sR, k / 40); patch(trim, a, mix(sF, sR, (k + 1) / 40), 0.5 + w * 0.05, 0.55 + w * 0.05, 0.006, BLACK, GLOSS, 1, 1); }
-  return { paint: paint.done(), trim: trim.done(), glass: glass.done(), head: head.done(), tail: tail.done(), seat: [seat[0], H - (van ? Math.max(0.55, H - 1.75) : 0.235), seat[2] - 0.05], yb };
+  return { paint: paint.done(), trim: trim.done(), glass: glass.done(), head: head.done(), tail: tail.done(), seat: [seat[0], H - (van ? Math.max(0.55, H - 1.75) : 0.235), seat[2] - 0.05], wheel: [W * 0.2, yb + 0.13, dz - 0.34], yb };
 }
 
 // tyre with tread, a rim with double spokes, a brake disc

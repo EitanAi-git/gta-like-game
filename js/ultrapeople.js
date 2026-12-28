@@ -14,14 +14,16 @@ function limb(sh, sec, color, fin, { fold = 0, n = 14, fine = 2, tone = null } =
   surface(P, (i, j) => { const t = tone && tone((R[i][0] + R[i + 1][0]) / 2, ((j + 0.5) / n) * TAU); return !t ? [sh, color, fin] : t[0] === sh ? t : [sh, t, fin]; });
 }
 
+export const KNEE = -0.45, ANKLE = -0.405;
 function thigh(L) { const s = new Shape(); limb(s, [[0.05, 0.03, 0.05, 0, 0], [0.02, 0.066, 0.088, 0, -0.005], [-0.05, 0.083, 0.102, 0, -0.005], [-0.2, 0.08, 0.088, 0, 0.004], [-0.36, 0.066, 0.07, 0, 0.008], [-0.44, 0.062, 0.066, 0, 0.004], [-0.49, 0.045, 0.048, 0, 0], [-0.5, 0.001, 0.001]], L.pants, CLOTH, { fold: 0.025 }); return s.done(); }
-function shin(L, e) {
+function shin(L) { const s = new Shape(); limb(s, [[0.055, 0.001, 0.001], [0.04, 0.044, 0.046, 0, 0.004], [0, 0.059, 0.063, 0, 0.004], [-0.1, 0.061, 0.068, 0, -0.006], [-0.22, 0.056, 0.062, 0, -0.008], [-0.34, 0.054, 0.062, 0, 0], [-0.4, 0.058, 0.07, 0, 0.006], [-0.405, 0.045, 0.05, 0, 0]], L.pants, CLOTH, { fold: 0.03 }); return s.done(); }
+function shoe(L, e) { // 0,0,0 is the ankle
   const s = new Shape(), shoe = rgb(L.shoes), sport = shoe[0] + shoe[1] + shoe[2] > 0.4, sole = sport ? [0.8, 0.8, 0.78] : [0.02, 0.02, 0.02];
-  limb(s, [[0.055, 0.001, 0.001], [0.04, 0.044, 0.046, 0, 0.004], [0, 0.059, 0.063, 0, 0.004], [-0.1, 0.061, 0.068, 0, -0.006], [-0.22, 0.056, 0.062, 0, -0.008], [-0.34, 0.054, 0.062, 0, 0], [-0.4, 0.058, 0.07, 0, 0.006], [-0.405, 0.045, 0.05, 0, 0]], L.pants, CLOTH, { fold: 0.03 });
+  s.ball(0.044, 0.05, 0.05, L.pants, [0, -0.405, 0.002], CLOTH, 12, 8);
   const x = e * 0.008, foot = (y0, y1, g, color, fin) => surface(steps(0, 1, 5).map((k) => steps(0, TAU, 22).map((a, j) => { const A = j === 22 ? 0 : a, c = Math.cos(A), q = Math.sin(A), z = c > 0 ? 0.175 * c : 0.085 * c, w = (0.046 - 0.012 * smooth(0.06, -0.08, z) - 0.004 * smooth(0.1, 0.17, z)) * g, lift = 0.012 * smooth(0.1, 0.18, z); const top = y1 === null ? mix(0.105, 0.042, smooth(-0.02, 0.15, z)) : y1, r = y1 === null ? Math.sqrt(Math.max(0, 1 - (k * 0.93) ** 3)) : 1; return [x * (z > 0 ? 1 : 0) + q * w * r, -0.468 + lift + mix(y0, top, k), 0.012 + z * g * (y1 === null ? mix(1, r, 0.6) : 1)]; })), () => [s, color, fin]);
   foot(0, 0.026, 1.05, sole, [0.8, 0]); foot(0.02, null, 1, shoe, LEATHER); s.box(0.06, 0.002, 0.2, sole, x, -0.462, 0.05, [0.9, 0]);
   for (let k = 0; k < 4; k++) s.box(0.045, 0.006, 0.008, sport ? shade(shoe, 0.55) : [0.05, 0.05, 0.05], x * 0.5, -0.372 - k * 0.013, 0.058 + k * 0.022, [0.8, 0], [0.55, 0, 0]);
-  return s.done();
+  return s.done().translate(0, -ANKLE, 0);
 }
 const INNER = [0.75, 0.75, 0.74];
 function torso(L) {
@@ -81,15 +83,15 @@ function headModel(L, style) {
   }
   return s.done();
 }
-const IN = 0.085; // the shoulder joint sits wide; the upper arm is drawn closer to the body
+export const SHOULDER = 0.212; // how far the shoulder joints are from the middle
 const ELBOW = -0.3;
 function upperArm(L, e) {
-  const s = new Shape(), long = !!L.sleeve || !!L.vest, x = -e * IN, sl = long ? null : (y) => y < -0.17, m = -e * 0.055; // e = +1 right-hand side
+  const s = new Shape(), long = !!L.sleeve || !!L.vest, x = 0, sl = long ? null : (y) => y < -0.17, m = 0; // e = +1 right-hand side
   limb(s, [[0.002, 0.001, 0.001, x * 1.5, -0.008], [-0.004, 0.034, 0.045, x * 1.4, -0.008], [-0.04, 0.054, 0.066, x * 1.1, -0.004], [-0.1, 0.056, 0.062, x * 0.88, 0], [-0.165, 0.056, 0.06, x * 0.74, 0], [-0.175, 0.046, 0.05, x * 0.72, 0], [-0.24, 0.043, 0.046, mix(x, m, 0.9), 0], [-0.3, 0.041, 0.043, m, 0], [-0.33, 0.028, 0.03, m, 0], [-0.338, 0.001, 0.001, m, 0]].map((r) => (long && r[0] < -0.17 ? [r[0], r[1] * 1.14, r[2] * 1.14, r[3], r[4]] : r)), L.shirt, CLOTH, { fold: long ? 0.035 : 0.012, tone: (y) => (sl && sl(y) ? [s, skinOf(L), SKIN] : null) });
   return s.done();
 }
 function foreArm(L, e) {
-  const s = new Shape(), long = !!L.sleeve || !!L.vest, m = -e * 0.055, X = (y) => mix(m, 0, smooth(0, -0.27, y)), k = long ? 1.14 : 1, skin = skinOf(L);
+  const s = new Shape(), long = !!L.sleeve || !!L.vest, m = 0, X = (y) => mix(m, 0, smooth(0, -0.27, y)), k = long ? 1.14 : 1, skin = skinOf(L);
   limb(s, [[0.04, 0.001, 0.001, m], [0.03, 0.028, 0.03, m], [0, 0.041, 0.043, m], [-0.06, 0.044, 0.045, X(-0.06)], [-0.15, 0.036, 0.038, X(-0.15)], [-0.235, 0.027, 0.032, X(-0.235)], [-0.25, 0.025, 0.031, X(-0.25)]].map((r) => [r[0], r[1] * k, r[2] * k, r[3], 0]), long ? L.shirt : skin, long ? CLOTH : SKIN, { fold: long ? 0.03 : 0 });
   limb(s, [[-0.235, 0.024, 0.03, X(-0.235)], [-0.27, 0.021, 0.034, 0, 0.002, 2.4], [-0.31, 0.018, 0.043, 0, 0.004, 2.8], [-0.345, 0.016, 0.042, 0, 0.004, 2.8], [-0.355, 0.008, 0.034, 0, 0.004, 2.4]], skin, SKIN, { n: 14, fine: 2 });
   for (let f = 0; f < 4; f++) { const z = 0.036 - f * 0.0215, l = [0.034, 0.04, 0.037, 0.028][f]; s.add(new THREE.CapsuleGeometry(0.0095, l, 2, 6), skin, SKIN, [-e * 0.003, -0.352 - l * 0.5, z], [0, 0, -e * 0.22]); s.add(new THREE.CapsuleGeometry(0.0085, l * 0.6, 2, 6), skin, SKIN, [-e * 0.017, -0.362 - l * 1.15, z], [0, 0, -e * 0.75]); }
@@ -116,10 +118,9 @@ export const heldModel = (id) => { const s = new Shape(); held[id](s); return s.
 
 export const fullLook = (l) => ({ skin: 0xd9a47c, shirt: 0x34495e, pants: 0x2c3e50, hair: 0x1b1b1b, shoes: 0x151515, ...l });
 export { ELBOW };
-export const KNEE = -0.45;
 // every part, with a name to remember it by, so people who dress alike share the same model
 export const parts = {
-  thigh: [(L) => `t${L.pants}`, thigh], shinL: [(L) => `sL${L.pants}_${L.shoes}`, (L) => shin(L, -1)], shinR: [(L) => `sR${L.pants}_${L.shoes}`, (L) => shin(L, 1)],
+  thigh: [(L) => `t${L.pants}`, thigh], shin: [(L) => `s${L.pants}`, shin], footL: [(L) => `zL${L.pants}_${L.shoes}`, (L) => shoe(L, -1)], footR: [(L) => `zR${L.pants}_${L.shoes}`, (L) => shoe(L, 1)],
   torso: [(L) => `b${L.shirt}_${L.pants}_${L.skin}_${L.vest || 0}_${!!L.sleeve}_${!!L.cap}`, torso], head: [(L) => `h${L.skin}_${L.hair}_${L.cap || 0}_${hairStyle(L)}_${!!(L.vest || L.sleeve)}`, (L) => headModel(L, hairStyle(L))],
   upL: [(L) => `uL${L.shirt}_${L.skin}_${!!(L.sleeve || L.vest)}`, (L) => upperArm(L, -1)], upR: [(L) => `uR${L.shirt}_${L.skin}_${!!(L.sleeve || L.vest)}`, (L) => upperArm(L, 1)],
   loL: [(L) => `fL${L.shirt}_${L.skin}_${!!(L.sleeve || L.vest)}`, (L) => foreArm(L, -1)], loR: [(L) => `fR${L.shirt}_${L.skin}_${!!(L.sleeve || L.vest)}`, (L) => foreArm(L, 1)],
@@ -127,6 +128,6 @@ export const parts = {
 // someone sitting at the wheel; the middle of the head is at 0,0,0
 export function driverModel(get, L) {
   const s = new Shape(); s.join(get('torso', L), [0, -0.52, -0.02], [-0.08, 0, 0]); s.join(get('head', L));
-  for (const e of [-1, 1]) { const up = -0.75, lo = -0.75, y = -0.24, k = e < 0 ? 'L' : 'R'; s.join(get('up' + k, L), [e * 0.3, y, 0], [up, 0, 0]); s.join(get('lo' + k, L), [e * 0.3, y + ELBOW * Math.cos(up), ELBOW * Math.sin(up)], [up + lo, 0, 0]); }
+  for (const e of [-1, 1]) { const up = -0.75, lo = -0.75, y = -0.24, k = e < 0 ? 'L' : 'R'; s.join(get('up' + k, L), [e * SHOULDER, y, 0], [up, 0, e * 0.1]); s.join(get('lo' + k, L), [e * (SHOULDER + 0.03), y + ELBOW * Math.cos(up), ELBOW * Math.sin(up)], [up + lo, 0, 0]); }
   return s.done();
 }
