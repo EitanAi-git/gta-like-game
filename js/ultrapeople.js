@@ -44,49 +44,35 @@ function torso(L) {
 }
 // head: a ball pushed into shape
 const HR = 1.13, skinOf = (L) => { const c = rgb(L.skin), k = smooth(0.15, 0.8, c[1]); return [c[0] * (1 - 0.12 * k), c[1] * (1 - 0.24 * k), c[2] * (1 - 0.3 * k)]; };
-const bump = (x, y, X, Y, sx, sy) => Math.exp(-(((x - X) / sx) ** 2) - ((y - Y) / sy) ** 2), both = (x, y, X, Y, sx, sy) => bump(x, y, X, Y, sx, sy) + bump(x, y, -X, Y, sx, sy);
-// a few face shapes: [width, jaw, nose length, nose width, lips]
-const FACES = [[1, 1, 1, 1, 1], [0.97, 0.86, 0.82, 1.12, 1.15], [1.04, 1.12, 1.1, 1.08, 0.9], [0.97, 0.8, 0.78, 0.92, 1.12], [1.02, 0.92, 0.9, 1, 1.05]]; let F = FACES[0];
-function face(th, ph) { // th: 0 at the top, PI at the chin; ph: 0 at the front
-  const y = Math.cos(th), r = Math.sin(th) ** (y < 0 ? 0.62 : 0.92), x = r * Math.sin(ph), z = r * Math.cos(ph), front = smooth(0, 0.4, z), jaw = smooth(0, -0.9, y);
-  const X = x * 0.076 * F[0] * (1 - 0.24 * (2 - F[1]) * jaw - 0.1 * smooth(-0.7, -1, y)) * (1 + 0.05 * smooth(0.1, 0.6, y)), Y = y * 0.12; let Z = z * (z > 0 ? 0.09 : 0.1) * (1 - 0.07 * smooth(0.6, 1, z)) + (z < 0 ? 0.075 * jaw * -z : 0);
-  const k = smooth(0.2, -0.3, y) * smooth(-0.42, -0.31, y); // the bridge of the nose grows towards the tip
-  Z += front * (0.0155 * F[2] * k * Math.exp(-((x / (mix(0.095, 0.13, k) * F[3])) ** 2)) + 0.004 * bump(x, y, 0, 0.1, 0.09, 0.14) + 0.0055 * both(x, y, 0.125 * F[3], -0.325, 0.06, 0.05) + 0.004 * bump(x, y, 0, -0.29, 0.09, 0.06) // nose
-    + 0.0045 * bump(x, y, 0, 0.24, 0.55, 0.08) - 0.0075 * both(x, y, 0.42, 0.06, 0.2, 0.1) + 0.005 * both(x, y, 0.5, -0.2, 0.22, 0.17) // brow, eye sockets, cheeks
-    + 0.005 * bump(x, y, 0, -0.58, 0.34, 0.12) - 0.003 * bump(x, y, 0, -0.71, 0.3, 0.045) + 0.009 * F[1] * bump(x, y, 0, -0.86, 0.36, 0.13)); // mouth and chin
+const bump = (x, y, X, Y, sx, sy) => Math.exp(-(((x - X) / sx) ** 2) - ((y - Y) / sy) ** 2);
+// a few face shapes: [width, jaw]
+const FACES = [[1, 1], [0.97, 0.9], [1.04, 1.1], [0.97, 0.86], [1.02, 0.95]]; let F = FACES[0];
+function face(th, ph) { // a smooth, simple head. th: 0 at the top, PI at the chin; ph: 0 at the front
+  const y = Math.cos(th), r = Math.sin(th) ** (y < 0 ? 0.72 : 0.92), x = r * Math.sin(ph), z = r * Math.cos(ph), front = smooth(0, 0.4, z), jaw = smooth(0, -0.9, y);
+  const X = x * 0.078 * F[0] * (1 - 0.17 * (2 - F[1]) * jaw), Y = y * 0.115, Z = z * (z > 0 ? 0.09 : 0.1) + (z < 0 ? 0.06 * jaw * -z : 0) + front * (0.012 * bump(x, y, 0, -0.2, 0.16, 0.15) + 0.004 * bump(x, y, 0, -0.8, 0.4, 0.2)); // a small nose and a little chin
   return [X * HR, Y * HR, Z * HR];
 }
 export const hairStyle = (L) => { const h = rgb(L.hair), k = rgb(L.skin); return Math.floor(((h[0] * 7.3 + h[2] * 13.7 + k[1] * 29.1 + rgb(L.pants)[2] * 17.9 + rgb(L.shirt)[0] * 5.7) % 1) * 5); };
 function headModel(L, style) {
   F = FACES[style];
-  const s = new Shape(), skin = skinOf(L), hair = rgb(L.hair), pale = smooth(0.1, 0.5, skin[1]), lip = [skin[0] * 0.82, skin[1] * mix(0.62, 0.52, pale), skin[2] * mix(0.62, 0.55, pale)];
-  // more points where the face is, fewer at the back of the head
-  const th = [...steps(0.001, 1.25, 8), ...steps(1.25, 2.45, 26).slice(1), ...steps(2.45, Math.PI - 0.001, 6).slice(1)], half = [...steps(0, 0.62, 12), ...steps(0.62, 1.4, 6).slice(1), ...steps(1.4, Math.PI, 8).slice(1)], ph = [...half, ...half.slice(0, -1).reverse().map((a) => TAU - a)], N = ph.length - 1;
-  const tint = (i, j) => { const y = Math.cos(th[i]), r = Math.sin(th[i]), x = r * Math.sin(ph[j]), z = r * Math.cos(ph[j]), f = smooth(0, 0.5, z), red = f * (0.16 * both(x, y, 0.5, -0.25, 0.24, 0.18) + 0.14 * bump(x, y, 0, -0.3, 0.14, 0.1)), dark = 1 - f * (0.2 * both(x, y, 0.42, 0.06, 0.2, 0.1) + 0.12 * bump(x, y, 0, -0.42, 0.16, 0.05)) - 0.12 * smooth(-0.75, -1, y); return [skin[0] * dark, skin[1] * dark * (1 - red), skin[2] * dark * (1 - red)]; };
-  surface(th.map((t) => ph.map((a, j) => face(t, j === N ? 0 : a))), () => [s, tint, SKIN]);
+  const s = new Shape(), skin = skinOf(L), hair = rgb(L.hair);
+  const th = [...steps(0.001, 1.25, 7), ...steps(1.25, 2.3, 14).slice(1), ...steps(2.3, Math.PI - 0.001, 7).slice(1)], half = [...steps(0, 0.5, 7), ...steps(0.5, Math.PI, 11).slice(1)], ph = [...half, ...half.slice(0, -1).reverse().map((a) => TAU - a)], N = ph.length - 1;
+  surface(th.map((t) => ph.map((a, j) => face(t, j === N ? 0 : a))), () => [s, skin, SKIN]);
   // a spot on the face at this width and height (metres), e in front of the skin
-  const on = (X, Y, e = 0) => { const y = Y / (0.12 * HR), t = Math.acos(y); let a = X / 0.08, p; for (let i = 0; i < 6; i++) { p = face(t, a); a += (X - p[0]) / 0.082; } p = face(t, a); return [p[0], p[1], p[2] + e]; };
-  // lips, with a dark line between them and corners that turn up a little
-  const rows = [[0.0068, 0], [0.0042, 0.0022], [0.0006, 0.0008], [-0.0006, 0.0008], [-0.0052, 0.0032], [-0.0088, 0]];
-  surface(rows.map(([h, e], i) => steps(-1, 1, 18).map((t) => { const k = Math.sqrt(1 - t * t), bow = i < 2 ? 1 - 0.25 * Math.exp(-((t / 0.17) ** 2)) : 1; return on(t * 0.0245, -0.0795 + h * F[4] * k * bow + 0.0022 * t * t, e * k + 0.0008); })), (i) => [s, i === 2 ? shade(lip, 0.28) : i < 2 ? shade(lip, 0.85) : lip, [0.45, 0]], [0, -0.08, 0]);
-  const iris = hair[0] > 0.3 ? [0.1, 0.17, 0.22] : [0.075, 0.035, 0.015], lash = mix(0.35, 0.12, pale);
+  const on = (X, Y, e = 0) => { const t = Math.acos(Y / (0.115 * HR)); let a = X / 0.08, p; for (let i = 0; i < 6; i++) { p = face(t, a); a += (X - p[0]) / 0.082; } p = face(t, a); return [p[0], p[1], p[2] + e]; };
+  const strip = (x0, x1, y, h, color) => surface([[-1, 0], [-0.6, 0.0016], [0.6, 0.0016], [1, 0]].map(([k, e]) => steps(0, 1, 10).map((q) => on(mix(x0, x1, q), y(q) + k * h * Math.sqrt(Math.max(0.02, 1 - (2 * q - 1) ** 4)), e + 0.0006))), () => [s, color, SKIN], [0, 0, 0]);
+  strip(-0.021, 0.021, (q) => -0.069 + 0.004 * (2 * q - 1) ** 2, 0.0021, [skin[0] * 0.5, skin[1] * 0.34, skin[2] * 0.34]); // mouth
+  const brow = hair.map((v, q) => mix(v, skin[q] * 0.3, 0.35));
   for (const e of [-1, 1]) {
-    s.ball(0.0035, 0.002, 0.003, shade(skin, 0.22), on(e * 0.0068, -0.0525, -0.0012), SKIN, 8, 5); // nostril
-    const cx = e * 0.0345, cy = 0.007, W = 0.0148, up = (t) => 0.0062 * (1 - Math.abs(t) ** 2.2) + 0.0012 * t, lo = (t) => -0.0045 * (1 - Math.abs(t) ** 2.4) + 0.0012 * t; // t: -1 by the nose, 1 at the outside
-    const eye = (t, k, out) => on(cx + e * t * W, cy + mix(lo(t), up(t), k), out + 0.0022 * (1 - t * t) * Math.sin(Math.PI * Math.min(1, Math.max(0, k))));
-    surface(steps(0, 1, 6).map((k) => steps(-1, 1, 14).map((t) => eye(t, k, 0.0012))), () => [s, (i, j) => shade([0.66, 0.62, 0.59], i > 4 || j < 2 || j > 12 ? 0.55 : 1), [0.18, 0]], [0, 0, 0]);
-    const disc = (R, color, out) => surface([0.001, 0.5, 1].map((r) => steps(0, TAU, 18).map((a) => { const t = (Math.cos(a) * r * R) / W, y = Math.min(up(t) - 0.0002, Math.max(lo(t) + 0.0002, 0.0012 + Math.sin(a) * r * R)); return eye(t, (y - lo(t)) / (up(t) - lo(t)), out); })), () => [s, color, [0.1, 0]], [0, 0, 0]);
-    disc(0.0062, shade(iris, 0.45), 0.0017); disc(0.0054, iris, 0.0021); disc(0.0026, [0.004, 0.004, 0.004], 0.0025); s.ball(0.0009, 0.0009, 0.0005, [1, 1, 1], eye(e * 0.14, 0.72, 0.0032), [0.1, 0], 6, 4);
-    const band = (f, prof, color, fin = SKIN) => surface(prof.map(([dy, z]) => steps(-1.06, 1.06, 14).map((t) => { const q = Math.max(-1, Math.min(1, t)); return on(cx + e * t * W, cy + f(q) + dy * (1 - 0.55 * q * q), z); })), () => [s, color, fin], [0, 0, 0]);
-    band(up, [[-0.0006, 0.0034], [0.0006, 0.0044], [0.0012, 0.004]], shade(hair, lash), CLOTH); band(up, [[0.0008, 0.0036], [0.0026, 0.0038], [0.005, 0.0022], [0.0072, 0]], shade(skin, 0.86)); band(lo, [[0.0006, 0.0028], [-0.0012, 0.003], [-0.004, 0]], shade(skin, 0.88)); // lashes and eyelids
-    surface([[-1, 0.0006], [0, 0.0026], [1, 0.0006]].map(([k, z]) => steps(0, 1, 12).map((t) => { const h = 0.0032 * (1 - 0.72 * t) * smooth(0, 0.12, t + 0.05); return on(cx + e * mix(-0.0165, 0.0185, t), cy + 0.0205 + 0.0045 * Math.sin(Math.PI * Math.min(1, t * 0.8)) - 0.0025 * t * t + k * h, z); })), () => [s, mix(hair[0], 0.05, 0.4) < hair[0] ? hair.map((v, q) => mix(v, skin[q] * 0.3, 0.45)) : shade(hair, 0.9), CLOTH], [0, 0, 0]); // eyebrow
-    s.ball(0.009, 0.029, 0.019, shade(skin, 0.95), [e * 0.0855, -0.012, -0.008], SKIN, 10, 8, [0, e * 0.35, 0]); s.ball(0.005, 0.018, 0.011, shade(skin, 0.65), [e * 0.093, -0.01, -0.004], SKIN, 8, 6, [0, e * 0.35, 0]);
+    s.ball(0.0078, 0.0108, 0.004, [0.012, 0.009, 0.008], on(e * 0.034, 0.002, 0.0008), [0.25, 0], 16, 12, [0, e * 0.35, 0]); // eye
+    strip(e * 0.021, e * 0.048, (q) => 0.026 + 0.004 * Math.sin(Math.PI * q) - 0.001 * q, 0.0024, brow);
+    s.ball(0.011, 0.024, 0.017, skin, [e * 0.0865, -0.012, -0.006], SKIN, 12, 9); // ear
   }
   // hair: 0 cropped, 1 short, 2 full, 3 long, 4 tied back
-  const cap = !!L.cap, full = [0.006, 0.014, 0.024, 0.02, 0.013][style], down = cap ? 0.4 : 1; const line = (a) => { const f = Math.cos(a), side = Math.abs(Math.sin(a)); return f > 0.25 ? mix(1.12, 0.93, smooth(0.25, 0.8, f)) : f > -0.1 ? mix(style === 2 || style === 3 ? 1.95 : 1.5, 1.12, smooth(-0.1, 0.25, f)) : (style === 3 ? 2.5 : 2.15) - 0.1 * side; }, wavy = (a) => line(a) + (Math.cos(a) > 0 ? 0.022 * Math.sin(a * 13) : 0);
-  const ring = steps(0, TAU, 40), fix = (j) => (j === 40 ? 0 : ring[j]), P = steps(0, 1, 12).map((k, i) => ring.map((_, j) => { const a = fix(j), T = wavy(a) * Math.max(k, 0.001), p = face(T, a), e = full * down * smooth(1.02, 0.72, k) + 0.002, l = Math.hypot(...p) || 1, st = 1 + 0.18 * Math.sin(a * 17 + i * 0.7) * smooth(0, 0.3, k) + 0.12 * Math.sin(a * 9 - i); return p.map((v, q) => v + (v / l) * e * st * (1 - 0.5 * Math.sin(a) ** 2 * smooth(0.35, 0.8, k)) + (q === 1 && style === 2 ? 0.008 * down * (1 - k) : 0)); }));
-  surface(P, (i, j) => [s, shade(hair, 0.88 + 0.24 * ((j * 7) % 5) / 5), [0.5, 0]]);
-  if (style === 3) limb(s, [[0.03, 0.07, 0.03, 0, -0.075, 2.4], [-0.05, 0.082, 0.036, 0, -0.082, 2.4], [-0.13, 0.085, 0.034, 0, -0.088, 2.4], [-0.21, 0.07, 0.024, 0, -0.1, 2.2], [-0.235, 0.03, 0.01, 0, -0.1]], hair, [0.5, 0], { n: 24, fold: 0.07, tone: (y, a) => shade(hair, 0.85 + 0.25 * Math.abs(Math.sin(a * 6))) });
+  const cap = !!L.cap, full = [0.006, 0.014, 0.024, 0.02, 0.013][style], down = cap ? 0.4 : 1; const line = (a) => { const f = Math.cos(a), side = Math.abs(Math.sin(a)); return f > 0.25 ? mix(1.12, 0.93, smooth(0.25, 0.8, f)) : f > -0.1 ? mix(style === 2 || style === 3 ? 1.95 : 1.5, 1.12, smooth(-0.1, 0.25, f)) : (style === 3 ? 2.5 : 2.15) - 0.1 * side; };
+  const ring = steps(0, TAU, 40), fix = (j) => (j === 40 ? 0 : ring[j]), P = steps(0, 1, 12).map((k, i) => ring.map((_, j) => { const a = fix(j), T = line(a) * Math.max(k, 0.001), p = face(T, a), e = full * down * smooth(1.02, 0.72, k) + 0.0045, l = Math.hypot(...p) || 1; return p.map((v, q) => v + (v / l) * e * (1 - 0.5 * Math.sin(a) ** 2 * smooth(0.35, 0.8, k)) + (q === 1 && style === 2 ? 0.008 * down * (1 - k) : 0)); }));
+  surface(P, () => [s, hair, [0.7, 0]]);
+  if (style === 3) limb(s, [[0.03, 0.07, 0.03, 0, -0.075, 2.4], [-0.05, 0.082, 0.036, 0, -0.082, 2.4], [-0.13, 0.085, 0.034, 0, -0.088, 2.4], [-0.21, 0.07, 0.024, 0, -0.1, 2.2], [-0.235, 0.03, 0.01, 0, -0.1]], hair, [0.7, 0], { n: 24 });
   if (style === 4) { s.ball(0.036, 0.036, 0.034, hair, [0, 0.05, -0.128], [0.5, 0], 14, 10); s.add(new THREE.TorusGeometry(0.02, 0.006, 6, 14), [0.3, 0.05, 0.08], CLOTH, [0, 0.045, -0.103]); }
   if (cap) {
     const c = rgb(L.cap), t2 = steps(0.001, 1, 10); surface(t2.map((k) => ring.map((_, j) => { const a = fix(j), q = k * 1.22, r = Math.sin(q); return [Math.sin(a) * r * 0.107, 0.038 + Math.cos(q) * 0.112, Math.cos(a) * r * 0.125 - 0.006]; })), (i, j) => [s, j % 10 === 0 ? shade(c, 0.75) : c, CLOTH]);
