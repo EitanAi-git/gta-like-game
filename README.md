@@ -246,7 +246,8 @@ js/crime.js       crimes committed by NPCs, suspects and arrests
 js/textures.js    procedural canvas textures
 js/sky.js         sky dome, sun/moon, day-night cycle
 js/ultra.js       Ultra graphics: sky, water, surfaces, final picture
-js/ultramodels.js Ultra graphics: trees, plants, grass and rocks
+js/ultragrass.js  Ultra graphics: mown grass, clover and fallen leaves
+js/ultramodels.js Ultra graphics: trees, plants and rocks
 js/vehicle.js     car models, physics, collisions, traffic AI
 js/character.js   humanoid model + animation
 js/peds.js        pedestrians, cops on foot, NPC combat
