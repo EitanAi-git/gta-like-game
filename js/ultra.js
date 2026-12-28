@@ -9,11 +9,14 @@ import { groundAt, groundColor, inYard, heightGrid } from './terrain.js';
 import { swapModels } from './scatter.js';
 import { STYLES } from './textures.js';
 import { ultraModels, leafTexture, grassGeometry, hookLeaves } from './ultramodels.js';
+import { Swap } from './ultraswap.js';
 
 // ---------- the main numbers, in one place ----------
 export const CFG = {
   far: 1000, haze: 800, bloom: 0.055, shafts: 0.3, ao: 1.0, blur: 0.5, vignette: 0.32, grain: 0.014, exposure: 1.05,
   cloudCover: 0.5, cloudMap: 1024, cloudStrips: 32, waves: 1, grass: true, samples: 4,
+  models: true, carDistance: 70, peopleDistance: 45, // detailed cars, people and weapons, and how many metres away they are used
+  motion: true, // detailed movement of people, cars, boats, doors and pickups (more numbers in ultraanim.js and ultramotion.js)
 };
 
 // ---------- shared sky colour: the sky, the haze and the water all use this ----------
@@ -336,6 +339,7 @@ export class Ultra {
     this.painted = new Set(); this.undo.push(() => { for (const p of this.painted) if (p.roughness !== 1) Object.assign(p, p.userData.plain); this.painted = null; });
     // plants
     const plants = ultraModels(t.leaf, U); swapModels(plants.types); this.undo.push(() => { swapModels(null); plants.dispose(); });
+    if (CFG.models) { this.swap = new Swap(CFG.carDistance, CFG.peopleDistance); this.undo.push(() => { this.swap.dispose(); this.swap = null; }); }
     if (CFG.grass) this.makeGrass(sc, t);
     const caster = sky.sun.shadow; put(caster, 'radius', 1.6);
     this.first = true; this.resize();
@@ -406,11 +410,12 @@ export class Ultra {
       this.hMiss = heightGrid(this.hd, gi, gj, n, THREE.DataUtils.toHalfFloat); this.hx = gi; this.hz = gj; this.hT = this.t + 0.7; this.ht.needsUpdate = true; this.hb.set(-WH + (gi - 0.5) * TRES, -WH + (gj - 0.5) * TRES, n * TRES);
     }
     const wc = G.terrain.water.material; this.wm.uniforms.uAmp.value = CFG.waves * clamp(1 - (wc.roughness - 0.12) / 0.5, 0.05, 1); // the swamp is still
-    this.paint();
+    this.paint(); if (this.swap) this.swap.update(cp, dt, this.first);
     if (this.grass) this.growGrass(cp, this.first);
     // stronger sun, darker shade (put back right after drawing)
     this.inside = damp(this.inside, G.indoors ? 1 : 0, 5, dt); const out = 1 - this.inside, h0 = sky.hemi.intensity, s0 = sky.sun.intensity; sky.hemi.intensity = h0 * (1 - 0.42 * out); sky.sun.intensity = s0 * (1 + 0.28 * out);
-    r.setRenderTarget(this.rt); r.render(G.scene, cam); sky.hemi.intensity = h0; sky.sun.intensity = s0;
+    if (this.swap && CFG.motion) this.swap.pose(cp, G.paused ? 0 : dt);
+    r.setRenderTarget(this.rt); r.render(G.scene, cam); if (this.swap) this.swap.unpose(); sky.hemi.intensity = h0; sky.sun.intensity = s0;
     this.calls = r.info.render.calls; this.tris = r.info.render.triangles;
     const w = this.rt.width, h = this.rt.height, col = this.rt.texture, dep = this.rt.depthTexture, ty = Math.tan((cam.fov * Math.PI) / 360);
     let u = m.ao.uniforms; u.tDepth.value = dep; u.uPx.value.set(2 / w, 2 / h); u.uTan.value.set(ty * cam.aspect, ty); u.uNear.value = cam.near; u.uFar.value = cam.far; this.draw(m.ao, this.aoT);

@@ -44,7 +44,7 @@ export function randomLook() { return { skin: r(SKINS), shirt: r(SHIRTS), pants:
 
 export class Character {
   constructor(look = randomLook()) {
-    this.root = new THREE.Group();
+    this.root = new THREE.Group(); this.root.userData.char = this; this.look = look; // Ultra finds people this way
     this.body = new THREE.Group(); // pivot at feet for falling over
     this.root.add(this.body);
     const L = { shoes: 0x151515, ...look };
