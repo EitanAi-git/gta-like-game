@@ -1,5 +1,6 @@
 // Sky dome, sun/moon lighting, day-night cycle and reflection environment.
 import * as THREE from 'three';
+import { initShadowCull } from './shadowcull.js';
 import { G } from './state.js';
 import { clamp, lerp } from './util.js';
 
@@ -75,6 +76,7 @@ export class Sky {
     const sc = this.sun.shadow.camera;
     sc.left = sc.bottom = -90; sc.right = sc.top = 90; sc.near = 1; sc.far = 500;
     this.sun.shadow.mapSize.set(2048, 2048);
+    initShadowCull(this.sun);
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.04;
     scene.add(this.sun, this.sun.target);
     scene.fog = new THREE.Fog(0xbcd8f0, 120, 560);

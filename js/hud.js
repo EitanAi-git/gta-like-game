@@ -10,6 +10,8 @@ import { releaseLock, requestLock } from './input.js';
 
 const $ = (id) => document.getElementById(id);
 
+// writing text makes the browser lay the page out again, so only write what changed
+const text = (el, v) => { v = String(v); if (el.textContent !== v) el.textContent = v; };
 export class HUD {
   constructor() {
     this.el = {
@@ -141,14 +143,14 @@ export class HUD {
     // money counter animates toward the real value
     const diff = P.money - this.moneyShown;
     this.moneyShown = Math.abs(diff) < 1 ? P.money : this.moneyShown + diff * Math.min(1, dt * 6);
-    el.money.textContent = fmtMoney(this.moneyShown);
+    text(el.money, fmtMoney(this.moneyShown));
     // stars
     const W = G.wanted, blink = (W.stars > 0 && !W.seen) || W.flashT > 0;
     const on = !blink || Math.sin(G.time * 12) > -0.2;
-    this.starEls.forEach((s, i) => { s.className = i < W.stars ? (on ? 'on' : 'on dim') : ''; });
+    this.starEls.forEach((s, i) => { const c = i < W.stars ? (on ? 'on' : 'on dim') : ''; if (s.className !== c) s.className = c; });
     el.stars.classList.toggle('visible', W.stars > 0);
-    if (G.careers) { el.career.textContent = G.careers.label(); el.career.style.color = G.careers.labelColor(); }
-    const N = G.net, ms = N && N.ping(); el.net.textContent = N ? `BETA · ${N.count} PLAYERS${ms === null ? '' : ` · ${ms} ms`}` : G.roomCode ? `BETA · CODE ${G.roomCode}` : '';
+    if (G.careers) { text(el.career, G.careers.label()); el.career.style.color = G.careers.labelColor(); }
+    const N = G.net, ms = N && N.ping(); text(el.net, N ? `BETA · ${N.count} PLAYERS${ms === null ? '' : ` · ${ms} ms`}` : G.roomCode ? `BETA · CODE ${G.roomCode}` : '');
     // bars
     el.hp.style.width = clamp(P.health, 0, 100) + '%';
     el.hp.classList.toggle('low', P.health < 30);
@@ -156,20 +158,20 @@ export class HUD {
     el.armor.parentElement.style.opacity = P.armor > 0 ? 1 : 0.35;
     // weapon
     const w = WEAPONS[P.cur], inv = P.inv[P.cur];
-    el.weapon.textContent = w.name;
-    el.ammo.textContent = w.melee ? '' : w.infinite ? '∞' : w.noReload ? `${inv.ammo}%` : `${inv.clip} / ${inv.ammo}`;
+    text(el.weapon, w.name);
+    text(el.ammo, w.melee ? '' : w.infinite ? '∞' : w.noReload ? `${inv.ammo}%` : `${inv.clip} / ${inv.ammo}`);
     el.reload.style.display = P.reloadT > 0 ? 'block' : 'none';
     // clock
     const h = Math.floor(G.tod), m = Math.floor((G.tod - h) * 60);
-    el.clock.textContent = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    text(el.clock, String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0'));
     // speedometer
-    if (P.vehicle) { el.speedo.style.display = 'block'; el.speed.textContent = Math.round(P.vehicle.absSpeed * 3.6); }
+    if (P.vehicle) { el.speedo.style.display = 'block'; text(el.speed, Math.round(P.vehicle.absSpeed * 3.6)); }
     else el.speedo.style.display = 'none';
     // crosshair
     el.crosshair.style.display = !P.vehicle && !P.dead && (P.cur !== 'fists') && (G.cam.aim > 0.3 || G.time - P.lastShot < 0.6) ? 'block' : (P.vehicle && P.cur !== 'fists' && G.time - P.lastShot < 0.6 ? 'block' : 'none');
     // prompt & progress
-    el.prompt.textContent = G.prompt || ''; el.prompt.style.display = G.prompt ? 'block' : 'none';
-    if (G.hold) { el.progress.style.display = 'block'; el.progressFill.style.width = clamp(G.hold.t, 0, 1) * 100 + '%'; el.progressLabel.textContent = G.hold.label; }
+    text(el.prompt, G.prompt || ''); el.prompt.style.display = G.prompt ? 'block' : 'none';
+    if (G.hold) { el.progress.style.display = 'block'; el.progressFill.style.width = clamp(G.hold.t, 0, 1) * 100 + '%'; text(el.progressLabel, G.hold.label); }
     else el.progress.style.display = 'none';
     // big message
     if (this.bigT > 0) { this.bigT -= dt; if (this.bigT <= 0) el.big.classList.remove('on'); }

@@ -196,7 +196,7 @@ void main(){
     vec4 w = uInv * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0), p = uPrev * vec4(w.xyz / w.w, 1.0); vec2 vel = (vUv - (p.xy / p.w * 0.5 + 0.5)) * uBlur * smoothstep(uKeep, uKeep * 1.7, z); float l = length(vel); vel *= min(1.0, 0.022 / max(l, 1e-5));
     if (l > 0.0006) { vec3 s = c; float t = 1.0; for (int i = 0; i < 8; i++) { vec2 q = clamp(vUv + vel * ((float(i) + n) / 8.0 - 0.5), 0.001, 0.999); float e = texture2D(tDepth, q).x, k = step(uKeep, uNear * uFar / (uFar - e * (uFar - uNear))); s += min(texture2D(tMap, q).rgb, vec3(20.0)) * k; t += k; } c = s / t; }
   }
-  float ao = 0.0, aw = 0.0; for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) { vec2 q = vUv + (vec2(i, j) - 0.5) * uPx * 2.0; float e = texture2D(tDepth, q).x, k = exp(-abs(uNear * uFar / (uFar - e * (uFar - uNear)) - z) / (0.12 + z * 0.02)) + 1e-4; ao += texture2D(tAO, q).x * k; aw += k; }
+  float ao = 1.0, aw = 1.0; if (z < 151.0) { ao = aw = 0.0; for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) { vec2 q = vUv + (vec2(i, j) - 0.5) * uPx * 2.0; float e = texture2D(tDepth, q).x, k = exp(-abs(uNear * uFar / (uFar - e * (uFar - uNear)) - z) / (0.12 + z * 0.02)) + 1e-4; ao += texture2D(tAO, q).x * k; aw += k; } } // no contact shadows further away
   c *= mix(1.0, ao / aw, uAOk);
   c += texture2D(tBloom, vUv).rgb * uBloom + uRay * texture2D(tShaft, vUv).x;
   c = aces(max(c, 0.0)); float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
