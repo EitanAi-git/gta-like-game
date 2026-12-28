@@ -1,7 +1,7 @@
 // HUD: money, wanted stars, health/armor, weapon, clock, minimap with GPS, full map, messages and shop.
 import { G, justOpened, markOpened } from './state.js';
 import { renderMapImage } from './world.js';
-import { gpsRoute } from './gps.js';
+import { followRoute } from './gps.js';
 import { renderWorldMap } from './terrain.js';
 import { TOWNS, REGIONS, HIGHWAYS, roadC, ROAD } from './land.js';
 import { fmtMoney, fmtTime, clamp } from './util.js';
@@ -182,11 +182,8 @@ export class HUD {
     this.gpsT -= dt;
     const tgt = G.gps ? G.gps.pos : G.waypoint;
     if (this.gpsT <= 0) {
-      this.gpsT = 0.5;
-      if (tgt) {
-        const pp = P.worldPos(), path = gpsRoute(pp, tgt);
-        this.route = path;
-      } else this.route = null;
+      this.gpsT = 0.15;
+      this.route = tgt ? followRoute(P.worldPos(), tgt, !!(P.vehicle && P.vehicle.T.boat), G.time) : null;
     }
     if (G.waypoint && Math.hypot(G.waypoint.x - P.worldPos().x, G.waypoint.z - P.worldPos().z) < 12) { G.waypoint = null; this.route = null; }
     this.drawMinimap();
