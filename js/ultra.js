@@ -59,16 +59,6 @@ function perlin(n, seed) { // tiling gradient noise on an n x n grid
   const f = (t) => t * t * t * (t * (t * 6 - 15) + 10), dot = (i, j, x, y) => { const k = ((j % n) * n + (i % n)) * 2; return g[k] * x + g[k + 1] * y; };
   return (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = f(u), b = f(v), p = dot(i, j, u, v), q = dot(i + 1, j, u - 1, v), r = dot(i, j + 1, u, v - 1), t = dot(i + 1, j + 1, u - 1, v - 1); return p + (q - p) * a + (r - p) * b + (p - q - r + t) * a * b; };
 }
-// Some graphics cards mix up the pixels of a texture that is sent to them as raw numbers (dark bars on roads and pavements).
-// So the numbers go through two ordinary pictures, and the graphics card paints the real texture itself.
-function paintNoise(d, N) {
-  const picture = (px) => { const c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), im = x.createImageData(N, N); for (let i = 0; i < N * N; i++) { px(im.data, i * 4); im.data[i * 4 + 3] = 255; } x.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.NearestFilter; return t; };
-  const rgb = picture((o, i) => { o[i] = d[i]; o[i + 1] = d[i + 1]; o[i + 2] = d[i + 2]; }), a = picture((o, i) => { o[i] = o[i + 1] = o[i + 2] = d[i + 3]; });
-  const rt = new THREE.WebGLRenderTarget(N, N, { depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: G.maxAniso || 4 });
-  const mat = pass({ uA: v(rgb), uB: v(a) }, 'uniform sampler2D uA, uB; void main(){ ivec2 p = ivec2(gl_FragCoord.xy); gl_FragColor = vec4(texelFetch(uA, p, 0).rgb, texelFetch(uB, p, 0).r); }');
-  const paint = () => { const r = G.renderer, old = r.getRenderTarget(), auto = r.autoClear; r.autoClear = false; quad.material = mat; r.setRenderTarget(rt); r.render(quadScene, quadCam); r.setRenderTarget(old); r.autoClear = auto; };
-  paint(); G.renderer.domElement.addEventListener('webglcontextrestored', paint); rt.texture.userData.rt = rt; return rt.texture;
-}
 let T = null;
 function textures() {
   if (T) return T;
@@ -83,7 +73,7 @@ function textures() {
     const wx = cr[2]((i * 24) / N, (j * 24) / N) * 0.35, c = Math.min(Math.abs(cr[0]((i * 6) / N, (j * 6) / N) + wx * 0.3), Math.abs(cr[1]((i * 12) / N, (j * 12) / N) + wx * 0.4) + 0.012);
     d[o] = u8(0.5 + x * 1.1); d[o + 1] = u8(0.5 + y * 1.1); d[o + 2] = u8(0.5 + s * 0.75); d[o + 3] = u8(1 - c * 26);
   }
-  const noise = paintNoise(d, N);
+  const noise = new THREE.DataTexture(d, N, N); noise.wrapS = noise.wrapT = THREE.RepeatWrapping; noise.magFilter = THREE.LinearFilter; noise.minFilter = THREE.LinearMipmapLinearFilter; noise.generateMipmaps = true; noise.anisotropy = G.maxAniso || 4; noise.needsUpdate = true;
   // clouds: a tiling block of billowy noise
   const M = 64, vol = new Uint8Array(M * M * M), rnd = []; let s = 77;
   for (let k = 0; k < 4; k++) { const n = 4 << k, a = new Float32Array(n * n * n); for (let i = 0; i < a.length; i++) { s = (s * 1664525 + 1013904223) >>> 0; a[i] = s / 4294967296; } rnd.push([n, a, 0.55 ** k]); }
@@ -337,6 +327,7 @@ export class Ultra {
           .replace('#include <normal_fragment_maps>', `${more ? 'vec3 hcFlat = normal;\n' : ''}#include <normal_fragment_maps>\n${more ? 'normal = normalize(mix(normal, hcFlat, hcWin));' : ''} normal = normalize(normal + mat3(viewMatrix) * hcG);`)
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + (more ? '\n' + more.glow : ''));
       };
+      mat.dispose(); // forget the shaders of an earlier Ultra session: three.js would reuse them without the texture below, and the ground would show zebra crossings or windows
       const key = 'ultra' + code.length + (more ? 'f' : ''); mat.customProgramCacheKey = () => key; mat.needsUpdate = true;
       this.undo.push(() => { delete mat.onBeforeCompile; delete mat.customProgramCacheKey; Object.assign(mat, keep); mat.needsUpdate = true; });
     };
