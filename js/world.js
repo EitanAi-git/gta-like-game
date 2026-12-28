@@ -395,7 +395,6 @@ export function buildWorld(scene) {
     }
   };
 
-  const lawns = [], drives = []; // where Ultra graphics may grow grass
   for (let bi = 0; bi < N; bi++) for (let bj = 0; bj < N; bj++) {
     const br = blockRect(bi, bj), ck = chunkAt(br.cx, br.cz);
     const spec = specials.get(bi + ',' + bj);
@@ -406,7 +405,7 @@ export function buildWorld(scene) {
 
     if (!spec) {
       if (dist === 'suburb') {
-        ck.grass.top(ix0, iz0, ix1, iz1, 0.205, white, 8); lawns.push([ix0, iz0, ix1, iz1, 0.205]);
+        ck.grass.top(ix0, iz0, ix1, iz1, 0.205, white, 8);
         const lots = [];
         const lw = (ix1 - ix0) / 3;
         for (let k = 0; k < 3; k++) { lots.push({ x0: ix0 + k * lw, x1: ix0 + (k + 1) * lw, z0: iz1 - 18, z1: iz1, f: 's' }); lots.push({ x0: ix0 + k * lw, x1: ix0 + (k + 1) * lw, z0: iz0, z1: iz0 + 18, f: 'n' }); }
@@ -427,8 +426,8 @@ export function buildWorld(scene) {
           }
           house(ck, x0, z0, x1, z1, rng() < 0.6 ? 1 : 2, along, L.f);
           // driveway
-          if (along) { const zz0 = L.f === 's' ? z1 - 3 : L.z0 - SW, zz1 = L.f === 's' ? L.z1 + SW : z0 + 3; ck.sw.top(x1 + 0.6, zz0, x1 + 3.8, zz1, 0.215, col(0xb0aea8), 8); drives.push([x1 + 0.6, zz0, x1 + 3.8, zz1]); }
-          else { const xx0 = L.f === 'e' ? x1 - 3 : L.x0 - SW, xx1 = L.f === 'e' ? L.x1 + SW : x0 + 3; ck.sw.top(xx0, z1 + 0.6, xx1, z1 + 3.8, 0.215, col(0xb0aea8), 8); drives.push([xx0, z1 + 0.6, xx1, z1 + 3.8]); }
+          if (along) { const zz0 = L.f === 's' ? z1 - 3 : L.z0 - SW, zz1 = L.f === 's' ? L.z1 + SW : z0 + 3; ck.sw.top(x1 + 0.6, zz0, x1 + 3.8, zz1, 0.215, col(0xb0aea8), 8); }
+          else { const xx0 = L.f === 'e' ? x1 - 3 : L.x0 - SW, xx1 = L.f === 'e' ? L.x1 + SW : x0 + 3; ck.sw.top(xx0, z1 + 0.6, xx1, z1 + 3.8, 0.215, col(0xb0aea8), 8); }
           if (rng() < 0.35) parkingSpots.push({ x: dx, z: dz, h: ph });
         }
         tree(ck, br.cx - 5 + rng() * 10, br.cz - 5 + rng() * 10, 1 + rng() * 0.4);
@@ -599,7 +598,7 @@ export function buildWorld(scene) {
           frame(sb(30, 30, 96, 'glass', col(0xe8f0ff), { kind: 'tower', lh: 4, tower: 92.2, doorW: 2.6 }));
           addSign('SKYLINE TOWER', cx, 7, front + 0.08, 14, 2, '#0a0f1a', '#d8e6ff', '#7fa8ff');
         } else if (spec.kind === 'villa') {
-          ck.grass.top(ix0, iz0, ix1, iz1, 0.205, white, 8); lawns.push([ix0, iz0, ix1, iz1, 0.205]);
+          ck.grass.top(ix0, iz0, ix1, iz1, 0.205, white, 8);
           const b = sb(26, 16, 7, 'modern', col(0xffffff), { kind: 'villa', lh: 3.4, levels: 2, doorW: 1.5, door: 0x3a2a20 });
           ck.prop.box(cx - 10, 7.2, front - 14, cx + 10, 10.2, front - 4, col(0xf4f4f4));
           { // pool beside the house, inside the lot (the stone edge keeps people and cars out)
@@ -612,7 +611,7 @@ export function buildWorld(scene) {
           frame(b);
           for (let k = 0; k < 4; k++) tree(ck, cx - 24 + k * 16, iz0 + 4, 1.1);
         } else {
-          ck.grass.top(ix0, iz0, ix1, iz1, 0.205, white, 8); lawns.push([ix0, iz0, ix1, iz1, 0.205]);
+          ck.grass.top(ix0, iz0, ix1, iz1, 0.205, white, 8);
           house(ck, cx - 7, front - 10, cx + 7, front, 2, true, 's');
           for (let k = 0; k < 3; k++) tree(ck, cx - 18 + k * 18, iz0 + 6, 1.1);
         }
@@ -620,7 +619,7 @@ export function buildWorld(scene) {
         break;
       }
       case 'park': case 'plaza': {
-        ck.grass.top(ix0, iz0, ix1, iz1, 0.21, white, 8); lawns.push([ix0, iz0, ix1, iz1, 0.21]);
+        ck.grass.top(ix0, iz0, ix1, iz1, 0.21, white, 8);
         if (spec.type === 'plaza') {
           const s = 6, c2 = col(0xd9d4c8), pm = ck.prop, z = br.cz;
           pm.box(cx - s, 0.2, z - s, cx + s, 0.9, z - s + 0.6, c2); pm.box(cx - s, 0.2, z + s - 0.6, cx + s, 0.9, z + s, c2);
@@ -731,7 +730,7 @@ export function buildWorld(scene) {
   }
 
   G.world = { poi, parkingSpots, chunks, windowMats: Object.values(facadeMats), lampHeadMat, poolMat,
-    lawns, drives, mats: { facadeMats, roofMat, propMat, swMat, grassMat, roadMat, interMat, treeMat, treeG, palmG, lampG, lampMat, headG } };
+    mats: { facadeMats, roofMat, propMat, swMat, grassMat, roadMat, interMat, treeMat, treeG, palmG, lampG, lampMat, headG } };
   buildCountry(scene);
   updateTerrain({ x: 0, z: 0 }, 520, true);
   return G.world;

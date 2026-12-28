@@ -4,12 +4,11 @@
 import * as THREE from 'three';
 import { G } from './state.js';
 import { clamp, damp } from './util.js';
-import { SEA, WH, TRES } from './land.js';
-import { heightGrid } from './terrain.js';
-import { Grass, turfTextures, TURF, DRY, TINT } from './ultragrass.js';
+import { SEA, WH, TRES, inCity, distRoad, townAt, siteAt } from './land.js';
+import { groundAt, groundColor, inYard, heightGrid } from './terrain.js';
 import { swapModels } from './scatter.js';
 import { STYLES } from './textures.js';
-import { ultraModels, leafTexture } from './ultramodels.js';
+import { ultraModels, leafTexture, grassGeometry, hookLeaves } from './ultramodels.js';
 
 // ---------- the main numbers, in one place ----------
 export const CFG = {
@@ -86,7 +85,7 @@ function textures() {
     vol[(z * M + y) * M + x] = u8(v / w);
   }
   const cloud = new THREE.Data3DTexture(vol, M, M, M); cloud.format = THREE.RedFormat; cloud.minFilter = cloud.magFilter = THREE.LinearFilter; cloud.wrapS = cloud.wrapT = cloud.wrapR = THREE.RepeatWrapping; cloud.unpackAlignment = 1; cloud.needsUpdate = true;
-  return (T = { noise, cloud, leaf: leafTexture(), turf: turfTextures() });
+  return (T = { noise, cloud, leaf: leafTexture() });
 }
 
 // ---------- full-screen passes ----------
@@ -243,14 +242,13 @@ void main(){
 }`;
 
 // ---------- surface detail: added to the game's own materials while Ultra is on ----------
-const NZ = 'uniform sampler2D uHcN;\n' + TURF + 'vec3 hcG = vec3(0.0); float hcRgh = 0.0;\n';
+const NZ = 'uniform sampler2D uHcN;\nvec3 hcG = vec3(0.0); float hcRgh = 0.0;\n';
 const POS = 'vec3 hcP = cameraPosition + vFogW; float hcL = length(vFogW); vec3 hcWN = inverseTransformDirection(normalize(vNormal), viewMatrix);\n';
 const HOOKS = {
   terrain: `${POS} float big = texture2D(uHcN, hcP.xz * 0.0031).b, mid = texture2D(uHcN, hcP.xz * 0.021 + 0.37).b; const mat2 TW = mat2(0.788, -0.616, 0.616, 0.788); vec4 fine = texture2D(uHcN, TW * hcP.xz * 0.137); // turned, so no rows show
     float green = smoothstep(0.0, 0.05, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)), steep = smoothstep(0.86, 0.7, hcWN.y + (mid - 0.5) * 0.25), nearK = smoothstep(120.0, 10.0, hcL), snow = smoothstep(0.55, 0.75, min(diffuseColor.r, diffuseColor.b));
     diffuseColor.rgb *= 0.62 + 0.42 * big + 0.36 * mid; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(1.22, 1.02, 0.62), vec3(0.72, 0.95, 0.85), big), green * 0.75);
-    float bare = green * smoothstep(0.66, 0.8, mid) * 0.3; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.095, 0.055), bare);
-    float dry = ${DRY} * 0.6; vec3 tint = ${TINT} * mix(vec3(1.0), diffuseColor.rgb / dot(diffuseColor.rgb, vec3(0.158, 0.823, 0.022)), 0.4); diffuseColor.rgb = mix(diffuseColor.rgb, hcTurf(hcP.xz, dry, smoothstep(0.46, 0.54, texture2D(uHcN, hcP.xz * 0.083).b)) * tint * (0.8 + 0.3 * big + 0.1 * mid), green * (1.0 - bare) * 0.92);
+    float bare = green * smoothstep(0.62, 0.76, mid) * 0.6; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.095, 0.055), bare);
     vec3 pr = abs(hcWN.x) > abs(hcWN.z) ? hcP.zyx : hcP.xyz; vec4 rk = texture2D(uHcN, pr.xy * vec2(0.045, 0.11)), rk2 = texture2D(uHcN, pr.xy * 0.31);
     float layer = 0.5 + 0.5 * sin(hcP.y * 1.7 + rk.b * 9.0); vec3 rock = mix(vec3(0.17, 0.15, 0.13), vec3(0.32, 0.29, 0.25), rk.b * 0.7 + layer * 0.3) * (0.75 + 0.5 * rk2.b) * (1.0 - 0.45 * rk.a);
     diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep * 0.85); float tiny = smoothstep(17.0, 2.0, hcL); vec4 tn = texture2D(uHcN, TW * TW * hcP.xz * 0.61); diffuseColor.rgb *= 0.86 + 0.28 * mix(0.5, fine.b, nearK); diffuseColor.rgb *= mix(1.0, 0.72 + 0.56 * tn.b, tiny * (1.0 - 0.6 * snow));
@@ -267,7 +265,7 @@ const HOOKS = {
     float crack = texture2D(uHcN, hcP.xz * 0.06 + 0.41).a * smoothstep(0.55, 0.65, big) * nearK; diffuseColor.rgb *= 1.0 - 0.4 * crack; float stain = smoothstep(0.6, 0.7, texture2D(uHcN, hcP.zx * 0.05).b); diffuseColor.rgb *= 1.0 - 0.18 * stain; hcRgh = -0.15 * stain;
     vec2 g = (f.rg - 0.5) * 0.45 * nearK; hcG = vec3(g.x, 0.0, g.y) * step(0.5, hcWN.y);`,
   lawn: `${POS} float mid = texture2D(uHcN, hcP.xz * 0.03).b, big = texture2D(uHcN, hcP.xz * 0.006).b; vec4 f = texture2D(uHcN, hcP.xz * 0.33); float nearK = smoothstep(80.0, 8.0, hcL);
-    float dry = ${DRY}; diffuseColor.rgb = hcTurf(hcP.xz, dry, smoothstep(0.46, 0.54, texture2D(uHcN, hcP.xz * 0.083).b)) * (0.82 + 0.3 * big + 0.1 * mid); vec2 g = (f.rg - 0.5) * 1.3 * nearK; hcG = vec3(g.x, 0.0, g.y);`,
+    diffuseColor.rgb *= 0.55 + 0.45 * mid + 0.35 * big; diffuseColor.rgb *= mix(vec3(1.3, 1.05, 0.6), vec3(0.8, 0.95, 0.8), big); diffuseColor.rgb *= 0.7 + 0.6 * mix(0.5, f.b, nearK); vec2 g = (f.rg - 0.5) * 1.3 * nearK; hcG = vec3(g.x, 0.0, g.y);`,
   solid: `${POS} vec3 a = abs(hcWN); vec2 q = a.y > 0.6 ? hcP.xz : a.x > a.z ? hcP.zy : hcP.xy; float mid = texture2D(uHcN, q * 0.05).b, streak = texture2D(uHcN, q * vec2(0.3, 0.03)).b; vec4 f = texture2D(uHcN, q * 0.4); float nearK = smoothstep(80.0, 8.0, hcL);
     diffuseColor.rgb *= (0.72 + 0.42 * mid) * mix(1.0, 0.75 + 0.45 * streak, step(a.y, 0.6)) * (0.88 + 0.24 * mix(0.5, f.b, nearK)); vec2 g = (f.rg - 0.5) * 0.4 * nearK; hcG = a.y > 0.6 ? vec3(g.x, 0.0, g.y) : a.x > a.z ? vec3(0.0, g.y, g.x) : vec3(g.x, g.y, 0.0); hcRgh = (mid - 0.5) * 0.3;`,
 };
@@ -319,7 +317,7 @@ export class Ultra {
     const M = G.world.mats, hook = (mat, code, extra = {}, more = null) => {
       const keep = {}; for (const k in extra) { keep[k] = mat[k]; mat[k] = extra[k]; }
       mat.onBeforeCompile = (s) => {
-        s.uniforms.uHcN = { value: t.noise }; s.uniforms.uHcTg = { value: t.turf.green }; s.uniforms.uHcTd = { value: t.turf.dry };
+        s.uniforms.uHcN = { value: t.noise };
         s.fragmentShader = s.fragmentShader.replace('void main() {', NZ + (more ? 'float hcWin = 0.0; vec3 hcRoom = vec3(0.0);\n' : '') + 'void main() {').replace('#include <color_fragment>', '#include <color_fragment>\n{' + code + '}')
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + hcRgh, 0.08, 1.0);' + (more ? '\n' + more.rough : ''))
           .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>' + (more ? '\n' + more.metal : ''))
@@ -338,7 +336,7 @@ export class Ultra {
     this.painted = new Set(); this.undo.push(() => { for (const p of this.painted) if (p.roughness !== 1) Object.assign(p, p.userData.plain); this.painted = null; });
     // plants
     const plants = ultraModels(t.leaf, U); swapModels(plants.types); this.undo.push(() => { swapModels(null); plants.dispose(); });
-    if (CFG.grass) { const g = (this.grass = new Grass(sc, U, t.noise, t.turf.tuft)); this.undo.push(() => { g.dispose(); this.grass = null; }); }
+    if (CFG.grass) this.makeGrass(sc, t);
     const caster = sky.sun.shadow; put(caster, 'radius', 1.6);
     this.first = true; this.resize();
   }
@@ -347,6 +345,34 @@ export class Ultra {
     for (const c of G.vehicles) { const p = c.m && c.m.bodyMat; if (!p || c.dead || this.painted.has(p)) continue; p.userData.plain = { metalness: p.metalness, roughness: p.roughness, envMapIntensity: p.envMapIntensity }; p.metalness = 0.5; p.roughness = 0.14; p.envMapIntensity = 1.7; this.painted.add(p); }
     if (this.painted.size > 300) { const live = new Set(G.vehicles.map((c) => c.m && c.m.bodyMat)); for (const p of this.painted) if (!live.has(p)) this.painted.delete(p); }
   }
+  // ---------- grass around the camera ----------
+  makeGrass(sc, t) {
+    const CELLS = 11, PER = 230, geo = grassGeometry(), mat = new THREE.MeshStandardMaterial({ map: t.leaf, alphaTest: 0.35, vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }); hookLeaves(mat, U, true);
+    const im = new THREE.InstancedMesh(geo, mat, CELLS * CELLS * PER); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.instanceMatrix.array.fill(0);
+    im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CELLS * CELLS * PER * 3), 3); im.frustumCulled = false; im.receiveShadow = true; im.matrixAutoUpdate = false; sc.add(im);
+    this.grass = { im, CELLS, PER, slot: new Array(CELLS * CELLS).fill('') }; this.undo.push(() => { sc.remove(im); im.dispose(); geo.dispose(); mat.dispose(); this.grass = null; });
+  }
+  growGrass(cam, all) {
+    const { im, CELLS, PER, slot } = this.grass, S = 10, ci = Math.floor(cam.x / S), cj = Math.floor(cam.z / S), H = CELLS >> 1; let budget = all ? 999 : 2;
+    im.visible = !inCity(cam.x, cam.z) || Math.max(Math.abs(cam.x), Math.abs(cam.z)) > 1000; if (!im.visible) return;
+    for (let r = 0; r <= H && budget; r++) for (let i = -r; i <= r && budget; i++) for (let j = -r; j <= r && budget; j++) {
+      if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+      const a = ci + i, b = cj + j, k = (((b % CELLS) + CELLS) % CELLS) * CELLS + (((a % CELLS) + CELLS) % CELLS), key = a + ',' + b; if (slot[k] === key) continue;
+      slot[k] = key; budget--; const m = im.instanceMatrix.array, c = im.instanceColor.array; let s = ((a * 73856093) ^ (b * 19349663)) >>> 0; const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+      const mx = (a + 0.5) * S, mz = (b + 0.5) * S, skip = inCity(mx, mz) || distRoad(mx, mz) < 4;
+      for (let n = 0; n < PER; n++) {
+        const o = (k * PER + n) * 16, q = (k * PER + n) * 3; for (let e = 0; e < 16; e++) m[o + e] = 0; if (skip) continue;
+        const x = (a + rnd()) * S, z = (b + rnd()) * S, sz = rnd(), rot = rnd() * 6.28, y = groundAt(x, z); if (y < SEA + 0.35) continue;
+        groundColor(_c, x, z, y, 1); const g = _c.g - Math.max(_c.r, _c.b); if (g < 0.02 + sz * 0.02 || distRoad(x, z) < 11.5 || townAt(x, z, 4) || siteAt(x, z, 2) || inYard(x, z)) continue;
+        const w = 0.75 + sz * 0.5, h = (0.5 + rnd() * 0.6) * (0.75 + 0.5 * Math.sin(x * 0.11 + Math.cos(z * 0.09) * 2) ** 2), cs = Math.cos(rot) * w, sn = Math.sin(rot) * w;
+        m[o] = cs; m[o + 2] = -sn; m[o + 5] = h; m[o + 8] = sn; m[o + 10] = cs; m[o + 12] = x; m[o + 13] = y - 0.03; m[o + 14] = z; m[o + 15] = 1;
+        const t = 0.9 + rnd() * 0.5; c[q] = _c.r * t * 1.05; c[q + 1] = _c.g * t * 0.85; c[q + 2] = _c.b * t * 0.7;
+      }
+      if (!all) { im.instanceMatrix.addUpdateRange(k * PER * 16, PER * 16); im.instanceColor.addUpdateRange(k * PER * 3, PER * 3); }
+      im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
+    }
+  }
+
   // ---------- screen buffers ----------
   freeTargets() { if (!this.rt) return; this.rt.depthTexture.dispose(); this.rt.dispose(); this.aoT.dispose(); this.shT.dispose(); for (const r of [...this.bl, ...this.bu]) r.dispose(); this.rt = null; }
   resize() {
@@ -381,7 +407,7 @@ export class Ultra {
     }
     const wc = G.terrain.water.material; this.wm.uniforms.uAmp.value = CFG.waves * clamp(1 - (wc.roughness - 0.12) / 0.5, 0.05, 1); // the swamp is still
     this.paint();
-    if (this.grass) this.grass.update(cp, this.first);
+    if (this.grass) this.growGrass(cp, this.first);
     // stronger sun, darker shade (put back right after drawing)
     this.inside = damp(this.inside, G.indoors ? 1 : 0, 5, dt); const out = 1 - this.inside, h0 = sky.hemi.intensity, s0 = sky.sun.intensity; sky.hemi.intensity = h0 * (1 - 0.42 * out); sky.sun.intensity = s0 * (1 + 0.28 * out);
     r.setRenderTarget(this.rt); r.render(G.scene, cam); sky.hemi.intensity = h0; sky.sun.intensity = s0;

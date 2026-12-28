@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mulberry32 } from './util.js';
 
 // ---------- leaf texture: four pictures in one ----------
-// top left: leafy twig, top right: needle branch, bottom left: palm leaf, bottom right: reeds (its corner is solid, for trunks)
+// top left: leafy twig, top right: needle branch, bottom left: palm leaf, bottom right: grass (its corner is solid, for trunks)
 export function leafTexture() {
   const N = 1024, H = 512, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), r = mulberry32(4242), g = (l) => `rgb(${l},${l},${l})`;
   const leaf = (px, py, a, len, w, l) => { x.save(); x.translate(px, py); x.rotate(a); x.fillStyle = g(l); x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(len * 0.45, -w, len, 0); x.quadraticCurveTo(len * 0.45, w, 0, 0); x.fill(); x.strokeStyle = g(l * 0.78); x.lineWidth = 1.5; x.beginPath(); x.moveTo(0, 0); x.lineTo(len * 0.9, 0); x.stroke(); x.restore(); };
@@ -64,6 +64,7 @@ class Builder {
 }
 const _e = new THREE.Euler(), _m = new THREE.Matrix4(), _k = new THREE.Color(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
 const cyl = (r0, r1, h, s = 7) => { const g = new THREE.CylinderGeometry(r0, r1, h, s, 1, true); g.translate(0, h / 2, 0); return g; };
+export const grassGeometry = () => new Builder(3).tuft(3, 0.6, 0.27, 0xffffff).done();
 
 function rockGeometry() {
   const g = new THREE.IcosahedronGeometry(1, 3), P = g.attributes.position, h = (x, y, z) => Math.sin(x * 2.1 + y * 1.3) * Math.cos(z * 1.9 - y * 0.8) * 0.16 + Math.sin(x * 5.3 + z * 4.1) * Math.sin(y * 4.7 + x) * 0.06;
@@ -81,14 +82,14 @@ export function hookLeaves(mat, U, grass = false) {
     s.vertexShader = s.vertexShader.replace('void main() {', 'uniform float uWt; varying float vHcLeaf;\nvoid main() {').replace('#include <begin_vertex>', `#include <begin_vertex>
       vHcLeaf = step(0.006, distance(uv, vec2(${SOLID[0].toFixed(5)}, ${SOLID[1].toFixed(5)})));
       vec3 hcO = instanceMatrix[3].xyz; float hcH = max(position.y, 0.0), hcG = 0.6 + 0.4 * sin(uWt * 0.35 + hcO.x * 0.02);
-      ${grass ? `float hcFar = distance(hcO.xz, cameraPosition.xz); transformed *= smoothstep(9.0, 15.0, hcFar) * (1.0 - smoothstep(32.0, 50.0, hcFar)); // closer than this there are real blades
-      vec2 hcW = vec2(sin(uWt * 1.7 + hcO.x * 0.35 + hcO.z * 0.2), cos(uWt * 1.3 + hcO.z * 0.3)) * 0.1 * hcG * hcH;`
+      ${grass ? `float hcFar = distance(hcO.xz, cameraPosition.xz); transformed *= 1.0 - smoothstep(34.0, 52.0, hcFar);
+      vec2 hcW = vec2(sin(uWt * 1.7 + hcO.x * 0.35 + hcO.z * 0.2), cos(uWt * 1.3 + hcO.z * 0.3)) * 0.16 * hcG * hcH;`
     : `vec2 hcW = vec2(sin(uWt * 0.9 + hcO.x * 0.13), cos(uWt * 0.7 + hcO.z * 0.11)) * 0.0035 * hcH * hcH * hcG + vHcLeaf * vec2(sin(uWt * 2.6 + position.y * 2.0 + hcO.x), cos(uWt * 2.2 + position.x * 2.3 + hcO.z)) * 0.035 * hcG;`}
       transformed.xz += hcW;`);
     s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying float vHcLeaf;\nvoid main() {')
-      .replace('#include <map_fragment>', `vec4 hcM = texture2D(map, vMapUv${grass ? ', -1.0' : ''}); hcM.rgb /= max(hcM.a, 0.08); // the empty parts of the picture are black: take that out again
+      .replace('#include <map_fragment>', `vec4 hcM = texture2D(map, vMapUv); hcM.rgb /= max(hcM.a, 0.08); // the empty parts of the picture are black: take that out again
         vec2 hcMu = vMapUv * 1024.0; float hcLod = 0.5 * log2(max(dot(dFdx(hcMu), dFdx(hcMu)), dot(dFdy(hcMu), dFdy(hcMu)))); hcM.a *= 1.0 + max(hcLod, 0.0) * 0.22; // keep leaves full far away
-        diffuseColor.rgb *= ${grass ? 'min(hcM.rgb, 1.0) * 1.05' : 'mix(vec3(1.0), 0.2 + 0.86 * min(hcM.rgb, 1.2), vHcLeaf)'}; diffuseColor.a *= mix(1.0, hcM.a, vHcLeaf);`)
+        diffuseColor.rgb *= mix(vec3(1.0), 0.2 + 0.86 * min(hcM.rgb, 1.2), vHcLeaf); diffuseColor.a *= mix(1.0, hcM.a, vHcLeaf);`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n if (vHcLeaf > 0.5) normal = normalize(vNormal);')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor *= mix(1.0, 0.35, vHcLeaf); material.specularF90 = mix(1.0, 0.12, vHcLeaf);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vHcLeaf * diffuseColor.rgb * vec3(1.15, 1.1, 0.5) * uHcSunC * (0.02 + 0.26 * pow(max(dot(normalize(vFogW), uHcSun), 0.0), 4.0)) * smoothstep(-0.02, 0.15, uHcSun.y);');
