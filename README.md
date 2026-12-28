@@ -234,6 +234,7 @@ js/world.js       city generation, colliders
 js/land.js        island layout: road network + pathfinding, biomes, terrain height
 js/terrain.js     streamed terrain tiles, vegetation, highways, country towns, water, island map
 js/scatter.js     draws trees, plants, rocks and lamps (only what is on screen)
+js/shadowcull.js  leaves out shadows that can't land on the screen (same picture, less work)
 js/culling.js     skips people and cars that can't be seen
 js/interiors.js   walk-in houses and shops: rooms, stairs, doors, furniture
 js/islands.js     marinas, docks, island villages, lighthouse

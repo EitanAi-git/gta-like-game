@@ -68,7 +68,7 @@ export class Swap {
     }
     for (const [v, c] of this.cars) if (v.removed) this.carOut(v, c);
     for (const o of G.scene.children) if (o.userData.char) seen.add(o.userData.char);
-    for (const ch of seen) { ch.root.updateWorldMatrix(true, false); const p = _v.setFromMatrixPosition(ch.root.matrixWorld), c = this.men.get(ch); if (!this.has(c, cam.distanceTo(p), this.manFar)) { if (c) this.manOut(ch, c); continue; } if (c) this.held(ch, c); else if (ch.root.visible && spare() && (all || this.ready(fullLook(ch.look), t0 + 2))) { budget--; this.held(ch, this.manIn(ch)); } }
+    for (const ch of seen) { ch.root.updateWorldMatrix(true, false); const p = _v.setFromMatrixPosition(ch.root.matrixWorld), c = this.men.get(ch); if (!this.has(c, cam.distanceTo(p), this.manFar)) { if (c) this.manOut(ch, c); continue; } if (c) this.held(ch, c); else if (ch.root.visible && spare() && (all || cam.distanceTo(p) < 18 || this.ready(fullLook(ch.look), t0 + 2))) { budget--; this.held(ch, this.manIn(ch)); } }
     for (const [ch, c] of this.men) if (!seen.has(ch)) this.manOut(ch, c);
   }
   // ---------- movement: everyone and everything in its detailed pose, only while the picture is drawn ----------
